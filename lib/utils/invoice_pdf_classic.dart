@@ -81,8 +81,10 @@ class InvoicePdfClassic {
   static pw.Widget _header(String coName, String coAdd, String coPh, String coGst) {
     final name = coName.isNotEmpty ? coName.toUpperCase() : 'D.L.J.B INDUSTRIES';
 
+    // Company block spans full width so text is truly centered on the page
     final companyBlock = pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.center,
+      mainAxisAlignment: pw.MainAxisAlignment.center,
       children: [
         pw.Text(
           name,
@@ -110,41 +112,48 @@ class InvoicePdfClassic {
       ],
     );
 
+    // Three equal-height bordered rows, stacked on the right
     final copyBoxes = pw.Container(
-      width: 215,
-      decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
+      width: 210,
       child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
           _copyRow('Original For Receipent'),
-          _copyDivider(),
           _copyRow('Duplicate for Supplier/Transporter'),
-          _copyDivider(),
           _copyRow('Triplicate for Supplier'),
         ],
       ),
     );
 
+    // Use a Stack so the company block centers over the FULL page width
+    // while the copy boxes sit in the top-right corner
     return pw.SizedBox(
       height: _kHeaderH,
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.center,
+      child: pw.Stack(
         children: [
-          pw.Expanded(child: companyBlock),
-          pw.SizedBox(width: 6),
-          copyBoxes,
+          // Full-width centered company info
+          pw.Positioned.fill(
+            child: pw.Center(child: companyBlock),
+          ),
+          // Copy boxes pinned to top-right
+          pw.Positioned(
+            top: 0,
+            right: 0,
+            child: copyBoxes,
+          ),
         ],
       ),
     );
   }
 
   static pw.Widget _copyRow(String label) => pw.Container(
-        height: 26,
+        height: 28,
+        width: 210,
         padding: const pw.EdgeInsets.symmetric(horizontal: 8),
         alignment: pw.Alignment.centerLeft,
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
         child: pw.Text(label, style: const pw.TextStyle(fontSize: 8.5)),
       );
-
-  static pw.Widget _copyDivider() => pw.Container(height: 0.8, color: _kB);
 
   // ── Info rows ─────────────────────────────────────────────────────────────
   static pw.Widget _infoRows(SalesHdr hdr) {
