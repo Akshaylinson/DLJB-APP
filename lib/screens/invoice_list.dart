@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../db/app_database.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
@@ -9,13 +11,24 @@ import '../widgets/delete_invoice_dialog.dart';
 import 'invoice_form.dart';
 import 'settings_screen.dart';
 
-const _kDark = Color(0xFF2B2B2B);
-const _kHeaderBg = Color(0xFF3A3A3A);
-const _kOrange = Color(0xFFD4622A);
-const _kBlue = Color(0xFF1A3A6B);
-const _kBg = Color(0xFFF0F0F0);
-const _kStripe = Color(0xFFF5F5F5);
-const _kBorder = Color(0xFFCFCFCF);
+const _ink = Color(0xFF192538);
+const _muted = Color(0xFF5D6B80);
+const _border = Color(0xFFE1E6ED);
+const _accent = Color(0xFFC74912);
+const _orange = Color(0xFFEC6729);
+const _teal = Color(0xFF0B877F);
+const _background = Color(0xFFF5F7FA);
+const _title = TextStyle(
+  color: _ink,
+  fontSize: 17,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -0.35,
+);
+const _caption = TextStyle(
+  color: _muted,
+  fontSize: 13,
+  fontWeight: FontWeight.w500,
+);
 
 class InvoiceListScreen extends StatefulWidget {
   const InvoiceListScreen({super.key});
@@ -26,13 +39,9 @@ class InvoiceListScreen extends StatefulWidget {
 
 class _InvoiceMonthGroup {
   final String label;
-  final String badge;
   final List<SalesHdr> invoices = [];
 
-  _InvoiceMonthGroup({
-    required this.label,
-    required this.badge,
-  });
+  _InvoiceMonthGroup({required this.label});
 }
 
 class _InvoiceListScreenState extends State<InvoiceListScreen> {
@@ -92,18 +101,18 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     final map = <String, _InvoiceMonthGroup>{};
     for (final inv in _invoices) {
       final dt = inv.invDt;
-      final key = dt == null ? 'undated' : '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+      final key = dt == null
+          ? 'undated'
+          : '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
       final existing = map[key];
       if (existing != null) {
         existing.invoices.add(inv);
         continue;
       }
-      final label = dt == null ? 'Undated invoices' : DateFormat('MMMM yyyy').format(dt);
-      final badge = dt == null ? '??' : DateFormat('MMM').format(dt).toUpperCase();
-      final group = _InvoiceMonthGroup(
-        label: label,
-        badge: badge,
-      );
+      final label = dt == null
+          ? 'Undated invoices'
+          : DateFormat('MMMM yyyy').format(dt);
+      final group = _InvoiceMonthGroup(label: label);
       group.invoices.add(inv);
       map[key] = group;
     }
@@ -130,7 +139,8 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     }).length;
   }
 
-  double get _averageBill => _invoices.isEmpty ? 0 : _totalSales / _invoices.length;
+  double get _averageBill =>
+      _invoices.isEmpty ? 0 : _totalSales / _invoices.length;
 
   String get _latestBillDate {
     for (final inv in _invoices) {
@@ -140,741 +150,616 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
     return 'No invoices';
   }
 
+  final _currency = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: 2,
+  );
+  String _money(double value) => _currency.format(value);
+  String _count(int n) => '$n invoice${n == 1 ? '' : 's'}';
+
+  Future<void> _open(Widget screen) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final recordCount = _invoices.length;
     return Scaffold(
-      backgroundColor: _kBg,
-      body: Column(
-        children: [
-          _buildTopBar(),
-          _buildAccentBar(),
-          Expanded(
-            child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          return ListView(
+      backgroundColor: _background,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final margin = math.max(
+              width < 600 ? 14.0 : 28.0,
+              (width - 1440) / 2,
+            );
+            final content = width - margin * 2;
+            final compact = content < 680;
+            final groups = _groups();
+            return Column(
+              children: [
+                _toolbar(margin, compact),
+                Expanded(
+                  child: _loading
+                      ? const Center(
+                          child: CircularProgressIndicator(color: _accent),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          color: _accent,
+                          child: ListView.builder(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(12),
-                            children: [
-                              _buildHeroHeader(constraints.maxWidth),
-                              const SizedBox(height: 12),
-                              _buildAnalytics(constraints.maxWidth),
-                              const SizedBox(height: 12),
-                              _buildCharts(constraints.maxWidth),
-                              const SizedBox(height: 12),
-                              if (_invoices.isEmpty)
-                                _emptyState()
-                              else
-                                ..._groups().map((group) => Padding(
-                                      padding: const EdgeInsets.only(bottom: 12),
-                                      child: _buildMonthSection(group, constraints.maxWidth),
-                                    )),
-                              const SizedBox(height: 84),
-                            ],
-                          );
-                        },
-                      ),
-                  ),
-          ),
-          _buildBottomBar(recordCount),
-        ],
+                            padding: EdgeInsets.fromLTRB(
+                              margin,
+                              compact ? 18 : 28,
+                              margin,
+                              28,
+                            ),
+                            itemCount: 1 + math.max(1, groups.length),
+                            itemBuilder: (_, index) {
+                              if (index == 0) {
+                                return _overview(content, compact);
+                              }
+                              if (groups.isEmpty) return _emptyState();
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: _month(groups[index - 1], compact),
+                              );
+                            },
+                          ),
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget _buildTopBar() => Container(
-        color: _kDark,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: SafeArea(
-          bottom: false,
+  Widget _toolbar(double margin, bool compact) => Container(
+    padding: EdgeInsets.symmetric(
+      horizontal: margin,
+      vertical: compact ? 8 : 12,
+    ),
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(bottom: BorderSide(color: _border)),
+    ),
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: _orange,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(
+            Icons.receipt_long_rounded,
+            size: 22,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
           child: Row(
             children: [
-              const Text(
-                ':: Invo',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
+              const Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Invo',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1,
+                    ),
+                  ),
                 ),
               ),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.settings, color: Colors.white, size: 20),
-                tooltip: 'Settings',
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  );
-                  await _load();
-                },
+              if (!compact && _companyName != 'Invo') ...[
+                Container(
+                  width: 1,
+                  height: 24,
+                  color: _border,
+                  margin: const EdgeInsets.symmetric(horizontal: 20),
+                ),
+                Flexible(
+                  flex: 5,
+                  child: Text(
+                    _companyName,
+                    overflow: TextOverflow.ellipsis,
+                    style: _title.copyWith(fontSize: 15),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Settings',
+          onPressed: () => _open(const SettingsScreen()),
+          icon: const Icon(Icons.settings_outlined, color: _muted, size: 22),
+        ),
+        SizedBox(width: compact ? 4 : 14),
+        FilledButton.icon(
+          onPressed: () => _open(const InvoiceForm()),
+          icon: const Icon(Icons.add, size: 20),
+          label: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: compact ? 100 : 180),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'New Invoice',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 18),
+            backgroundColor: _accent,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _overview(double width, bool compact) {
+    final year = _chartYear;
+    final stats = _monthlyStatsFor(year);
+    final gap = compact ? 12.0 : 18.0;
+    final cols = width >= 940
+        ? 4
+        : width >= 280
+        ? 2
+        : 1;
+    final cardWidth = (width - gap * (cols - 1)) / cols;
+    final latest = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.schedule_rounded, color: _muted, size: 16),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text('Latest invoice  ·  $_latestBillDate', style: _caption),
+        ),
+      ],
+    );
+    final revenue = stats.map((e) => e.revenue).toList();
+    final counts = stats.map((e) => e.count.toDouble()).toList();
+    final panels = [
+      _chart(
+        'Monthly revenue',
+        year,
+        revenue,
+        _money(revenue.reduce((a, b) => a + b)),
+        false,
+      ),
+      _chart(
+        'Invoice volume',
+        year,
+        counts,
+        _count(counts.reduce((a, b) => a + b).toInt()),
+        true,
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (compact && _companyName != 'Invo')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(_companyName, style: _caption),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Invoice dashboard',
+                style: _title.copyWith(
+                  fontSize: compact ? 24 : 29,
+                  letterSpacing: -0.9,
+                ),
+              ),
+            ),
+            if (!compact && _invoices.isNotEmpty) latest,
+          ],
+        ),
+        if (compact && _invoices.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          latest,
+        ],
+        SizedBox(height: gap),
+        Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            _metric(
+              cardWidth,
+              'Invoices',
+              '${_invoices.length}',
+              Icons.description_outlined,
+              const Color(0xFF4764C6),
+            ),
+            _metric(
+              cardWidth,
+              'Total sales',
+              _money(_totalSales),
+              Icons.account_balance_wallet_outlined,
+              _accent,
+            ),
+            _metric(
+              cardWidth,
+              'This month ($_thisMonthCount)',
+              _money(_thisMonthSales),
+              Icons.calendar_today_outlined,
+              _teal,
+            ),
+            _metric(
+              cardWidth,
+              'Average bill',
+              _money(_averageBill),
+              Icons.bar_chart_rounded,
+              const Color(0xFF8152BB),
+            ),
+          ],
+        ),
+        SizedBox(height: gap),
+        if (width >= 850)
+          Row(
+            spacing: gap,
+            children: [for (final panel in panels) Expanded(child: panel)],
+          )
+        else
+          Column(spacing: gap, children: panels),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Invoice history',
+                style: _title.copyWith(fontSize: 20),
+              ),
+            ),
+            Text(_count(_invoices.length), style: _caption),
+          ],
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _metric(
+    double width,
+    String name,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
+    final small = width < 225;
+    return SizedBox(
+      width: width,
+      child: _panel(
+        Padding(
+          padding: EdgeInsets.all(small ? 12 : 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    padding: EdgeInsets.all(small ? 6 : 8),
+                    child: Icon(icon, color: color, size: small ? 16 : 19),
+                  ),
+                  SizedBox(width: small ? 7 : 11),
+                  Expanded(
+                    child: _fit(
+                      name,
+                      _caption.copyWith(fontSize: small ? 13 : 14),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: small ? 9 : 12),
+              SizedBox(
+                height: small ? 29 : 36,
+                child: _fit(
+                  value,
+                  _title.copyWith(
+                    fontSize: small ? 21 : 26,
+                    letterSpacing: -.65,
+                  ),
+                ),
               ),
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
 
-  Widget _buildAccentBar() => Container(
-        color: _kOrange,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: const Row(
+  Widget _fit(String value, TextStyle style, {bool right = false}) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+    child: Text(value, style: style),
+  );
+
+  Widget _panel(Widget child) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: _border),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x050F243D),
+          blurRadius: 8,
+          offset: Offset(0, 3),
+        ),
+      ],
+    ),
+    child: child,
+  );
+
+  Widget _chart(
+    String title,
+    int year,
+    List<double> values,
+    String summary,
+    bool bars,
+  ) {
+    return _panel(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Invoice Dashboard',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                Expanded(child: Text(title, style: _title)),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _background,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('$year', style: _caption),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(summary, style: _caption),
+            const SizedBox(height: 18),
+            Semantics(
+              label: [
+                for (var i = 0; i < values.length; i++)
+                  '${_monthLabels[i]} ${bars ? _count(values[i].toInt()) : _money(values[i])}',
+              ].join(', '),
+              child: CustomPaint(
+                painter: _MonthlyPlot(values, bars),
+                child: const SizedBox(width: double.infinity, height: 170),
+              ),
             ),
           ],
         ),
-      );
-
-  Widget _buildHeroHeader(double width) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _kBorder),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+    );
+  }
+
+  Widget _month(_InvoiceMonthGroup group, bool compact) {
+    final rows = group.invoices;
+    final sum = rows.fold<double>(0, (total, inv) => total + inv.taxAt);
+    return _panel(
+      Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 14 : 20,
+                vertical: 15,
+              ),
+              child: Row(
+                children: [
+                  if (!compact) ...[
+                    const Icon(
+                      Icons.calendar_month_outlined,
+                      color: _muted,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 9),
+                  ],
+                  Expanded(
+                    flex: 3,
+                    child: Flex(
+                      direction: compact ? Axis.vertical : Axis.horizontal,
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: compact
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            group.label,
+                            style: _title.copyWith(fontSize: compact ? 15 : 16),
+                          ),
+                        ),
+                        if (!compact) const SizedBox(width: 12),
+                        Text(_count(rows.length), style: _caption),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: _fit(
+                      _money(sum),
+                      _title.copyWith(fontSize: 16),
+                      right: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!compact)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                color: _background,
+                child: _columns([
+                  for (final value in [
+                    '#',
+                    'Invoice no.',
+                    'Receiver',
+                    'Date',
+                    'Total',
+                  ])
                     Text(
-                      _companyName,
-                      style: TextStyle(
-                        color: _kDark,
-                        fontSize: width > 700 ? 28 : 22,
-                        fontWeight: FontWeight.w800,
-                        height: 1.05,
+                      value,
+                      style: _caption,
+                      textAlign: value == 'Total'
+                          ? TextAlign.right
+                          : TextAlign.left,
+                    ),
+                  const SizedBox.shrink(),
+                ]),
+              ),
+            for (var i = 0; i < rows.length; i++) ...[
+              const Divider(height: 1, color: _border),
+              _invoiceRow(rows[i], i, compact),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _columns(List<Widget> cells) => Padding(
+    padding: const EdgeInsets.only(left: 20, right: 6),
+    child: Row(
+      spacing: 12,
+      children: [
+        SizedBox(width: 30, child: cells[0]),
+        Expanded(flex: 2, child: cells[1]),
+        Expanded(flex: 4, child: cells[2]),
+        Expanded(flex: 2, child: cells[3]),
+        Expanded(flex: 2, child: cells[4]),
+        SizedBox(width: 48, child: cells[5]),
+      ],
+    ),
+  );
+
+  Widget _invoiceRow(SalesHdr inv, int i, bool compact) {
+    final date = inv.invDt == null
+        ? '—'
+        : DateFormat('dd MMM yyyy').format(inv.invDt!);
+    final number = inv.invNo.isEmpty ? '—' : inv.invNo;
+    final name = inv.rName.isEmpty ? '—' : inv.rName;
+    final strong = _title.copyWith(fontSize: 14, letterSpacing: 0);
+    final total = _fit(_money(inv.taxAt), strong, right: true);
+    final remove = IconButton(
+      tooltip: 'Delete invoice',
+      icon: const Icon(Icons.delete_outline_rounded, size: 20),
+      color: const Color(0xFFAF4242),
+      onPressed: () => _delete(inv),
+    );
+    return InkWell(
+      onTap: () => _open(InvoiceForm(hdrId: inv.id)),
+      child: compact
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 2, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: strong,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '#$number  ·  $date',
+                          style: _caption.copyWith(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(flex: 4, child: total),
+                  remove,
+                ],
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: _columns([
+                Text('${i + 1}', style: _caption),
+                Text(number, style: strong),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 16,
+                      backgroundColor: const Color(0xFFEBEFF8),
+                      child: Text(
+                        name.characters.first.toUpperCase(),
+                        style: strong.copyWith(color: const Color(0xFF48608B)),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Recent invoices first, grouped by month for fast scanning and quick follow-up.',
-                      style: TextStyle(
-                        color: Colors.grey.shade700,
-                        fontSize: 12.5,
-                        height: 1.35,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: _caption.copyWith(color: _ink, fontSize: 14),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: width > 1000 ? 260 : 220,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF7F7F7),
-                    border: Border.all(color: _kBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text(
-                        'Latest invoice',
-                        style: TextStyle(
-                          color: _kDark,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        textAlign: TextAlign.right,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _latestBillDate,
-                        style: TextStyle(
-                          color: Colors.grey.shade800,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.right,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAnalytics(double width) {
-    final cards = [
-      _metricCard(
-        title: 'Invoices',
-        value: '${_invoices.length}',
-        icon: Icons.receipt_long_outlined,
-      ),
-      _metricCard(
-        title: 'Total Sales',
-        value: _money(_totalSales),
-        icon: Icons.account_balance_wallet_outlined,
-      ),
-      _metricCard(
-        title: 'This Month',
-        value: _money(_thisMonthSales),
-        sub: '$_thisMonthCount bills',
-        icon: Icons.calendar_month_outlined,
-      ),
-      _metricCard(
-        title: 'Average Bill',
-        value: _money(_averageBill),
-        icon: Icons.bar_chart_outlined,
-      ),
-    ];
-
-    if (width < 920) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: 920,
-          child: Row(
-            children: [
-              for (int i = 0; i < cards.length; i++) ...[
-                SizedBox(width: 220, height: 92, child: cards[i]),
-                if (i < cards.length - 1) const SizedBox(width: 12),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        for (int i = 0; i < cards.length; i++) ...[
-          Expanded(child: SizedBox(height: 92, child: cards[i])),
-          if (i < cards.length - 1) const SizedBox(width: 12),
-        ],
-      ],
-    );
-  }
-
-  Widget _metricCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    String? sub,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _kBorder),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              border: Border.all(color: _kBorder),
+                Text(date, style: _caption),
+                total,
+                remove,
+              ]),
             ),
-            child: Icon(icon, color: _kDark, size: 18),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: Colors.grey.shade700,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: _kDark,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (sub != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    sub,
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
-  Widget _buildCharts(double width) {
-    final year = _chartYear;
-    final stats = _monthlyStatsFor(year);
-    final revenueData = stats.map((e) => e.revenue).toList(growable: false);
-    final countData = stats.map((e) => e.count.toDouble()).toList(growable: false);
-    final totalRevenue = stats.fold<double>(0, (sum, item) => sum + item.revenue);
-    final totalCount = stats.fold<int>(0, (sum, item) => sum + item.count);
-    final left = _chartPanel(
-      title: 'Monthly Revenue Trend',
-      subtitle: 'Revenue by month for $year',
-      summary: _money(totalRevenue),
-      child: _MonthlyLineChart(
-        data: revenueData,
-        labels: _monthLabels,
-        lineColor: _kOrange,
-      ),
-    );
-    final right = _chartPanel(
-      title: 'Monthly Invoice Volume',
-      subtitle: 'Invoice count by month for $year',
-      summary: '$totalCount invoices',
-      child: _MonthlyBarChart(
-        data: countData,
-        labels: _monthLabels,
-        barColor: _kDark,
-      ),
-    );
-
-    if (width < 1100) {
-      return Column(
-        children: [
-          left,
-          const SizedBox(height: 12),
-          right,
-        ],
-      );
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: left),
-        const SizedBox(width: 12),
-        Expanded(child: right),
-      ],
-    );
-  }
-
-  Widget _chartPanel({
-    required String title,
-    required String subtitle,
-    required String summary,
-    required Widget child,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _kBorder),
-      ),
+  Widget _emptyState() => _panel(
+    const Padding(
+      padding: EdgeInsets.all(28),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            color: _kHeaderBg,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.75),
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  summary,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SizedBox(
-              height: 220,
-              child: child,
-            ),
+          Icon(Icons.receipt_long_outlined, size: 36, color: _muted),
+          SizedBox(height: 10),
+          Text('No invoices yet', style: _title),
+          SizedBox(height: 4),
+          Text(
+            'Select New Invoice to create your first bill.',
+            textAlign: TextAlign.center,
+            style: _caption,
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMonthSection(_InvoiceMonthGroup group, double width) {
-    final sectionTotal = group.invoices.fold(0.0, (sum, inv) => sum + inv.taxAt);
-    final compact = width < 760;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _kBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: _kHeaderBg,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
-                  ),
-                  child: Text(
-                    group.badge,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group.label.toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${group.invoices.length} invoice${group.invoices.length == 1 ? '' : 's'}',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  _money(sectionTotal),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (compact) _buildCompactMonthList(group.invoices) else _buildDesktopMonthTable(group.invoices),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDesktopMonthTable(List<SalesHdr> invoices) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          color: const Color(0xFFF2F2F2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            children: const [
-              SizedBox(width: 52, child: _TableHeaderText('#')),
-              Expanded(flex: 2, child: _TableHeaderText('Invoice No')),
-              Expanded(flex: 4, child: _TableHeaderText('Receiver')),
-              Expanded(flex: 2, child: _TableHeaderText('Date')),
-              Expanded(flex: 2, child: _TableHeaderText('Total (₹)')),
-              SizedBox(width: 44),
-            ],
-          ),
-        ),
-        for (int i = 0; i < invoices.length; i++)
-          _desktopInvoiceRow(invoices[i], i),
-      ],
-    );
-  }
-
-  Widget _desktopInvoiceRow(SalesHdr inv, int index) {
-    final dt = inv.invDt != null ? DateFormat('dd-MM-yyyy').format(inv.invDt!) : '—';
-    return InkWell(
-      onTap: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => InvoiceForm(hdrId: inv.id)),
-        );
-        await _load();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        decoration: BoxDecoration(
-          color: index.isEven ? Colors.white : _kStripe,
-          border: const Border(
-            bottom: BorderSide(color: Color(0xFFE9EDF5)),
-          ),
-        ),
-        child: Row(
-          children: [
-            SizedBox(width: 52, child: Text('${index + 1}', style: const TextStyle(fontSize: 12))),
-            Expanded(
-              flex: 2,
-              child: Text(
-                inv.invNo.isEmpty ? '—' : inv.invNo,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-            ),
-            Expanded(
-              flex: 4,
-              child: Text(
-                inv.rName.isEmpty ? '—' : inv.rName,
-                style: const TextStyle(fontSize: 12),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            Expanded(
-              flex: 2,
-              child: Text(dt, style: const TextStyle(fontSize: 12)),
-            ),
-            Expanded(
-              flex: 2,
-              child: Text(
-                '₹${inv.taxAt.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                textAlign: TextAlign.right,
-              ),
-            ),
-            SizedBox(
-              width: 44,
-              child: IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
-                onPressed: () => _delete(inv),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: 'Delete invoice',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCompactMonthList(List<SalesHdr> invoices) {
-    return Column(
-      children: [
-        for (int i = 0; i < invoices.length; i++) ...[
-          _compactInvoiceCard(invoices[i], i),
-          if (i < invoices.length - 1)
-            const Divider(height: 1, thickness: 1, color: Color(0xFFE9EDF5)),
-        ],
-      ],
-    );
-  }
-
-  Widget _compactInvoiceCard(SalesHdr inv, int index) {
-    final dt = inv.invDt != null ? DateFormat('dd-MM-yyyy').format(inv.invDt!) : '—';
-    return InkWell(
-      onTap: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => InvoiceForm(hdrId: inv.id)),
-        );
-        await _load();
-      },
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: index.isEven ? Colors.white : _kStripe,
-          border: const Border(
-            bottom: BorderSide(color: Color(0xFFE9EDF5)),
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF2F2F2),
-                border: Border.all(color: _kBorder),
-              ),
-              child: Text(
-                '${index + 1}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: _kBlue,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    inv.invNo.isEmpty ? 'Invoice —' : 'Invoice ${inv.invNo}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    inv.rName.isEmpty ? 'No receiver name' : inv.rName,
-                    style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      _infoChip(Icons.event_outlined, dt),
-                      _infoChip(Icons.payments_outlined, _money(inv.taxAt)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
-              onPressed: () => _delete(inv),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _infoChip(IconData icon, String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF7F7F7),
-          border: Border.all(color: _kBorder),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: _kDark),
-            const SizedBox(width: 6),
-            Text(
-              text,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      );
-
-  Widget _emptyState() => Container(
-        padding: const EdgeInsets.all(24),
-        margin: const EdgeInsets.only(top: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: _kBorder),
-        ),
-        child: Column(
-          children: [
-            Icon(Icons.receipt_long_outlined, size: 52, color: Colors.grey.shade400),
-            const SizedBox(height: 12),
-            const Text(
-              'No invoices yet',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Create a new invoice to see monthly groups, analytics, and recent activity here.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade700, height: 1.4),
-            ),
-          ],
-        ),
-      );
-
-  Widget _buildBottomBar(int recordCount) => Container(
-        color: _kDark,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              Text(
-                '$recordCount record${recordCount == 1 ? '' : 's'}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const InvoiceForm()),
-                  );
-                  await _load();
-                },
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('New Invoice'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _kOrange,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+    ),
+  );
 
   int get _chartYear {
     for (final inv in _invoices) {
@@ -887,23 +772,22 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   List<_MonthlyStat> _monthlyStatsFor(int year) {
     return List.generate(12, (monthIndex) {
       final month = monthIndex + 1;
-      final monthInvoices = _invoices.where((inv) {
-        final dt = inv.invDt;
-        return dt != null && dt.year == year && dt.month == month;
-      }).toList(growable: false);
-      final revenue = monthInvoices.fold<double>(0, (sum, inv) => sum + inv.taxAt);
-      return _MonthlyStat(
-        monthLabel: _monthLabels[monthIndex],
-        revenue: revenue,
-        count: monthInvoices.length,
+      final monthInvoices = _invoices
+          .where((inv) {
+            final dt = inv.invDt;
+            return dt != null && dt.year == year && dt.month == month;
+          })
+          .toList(growable: false);
+      final revenue = monthInvoices.fold<double>(
+        0,
+        (sum, inv) => sum + inv.taxAt,
       );
+      return _MonthlyStat(revenue: revenue, count: monthInvoices.length);
     });
   }
-
-  String _money(double value) => '₹${value.toStringAsFixed(2)}';
 }
 
-const List<String> _monthLabels = <String>[
+const _monthLabels = [
   'Jan',
   'Feb',
   'Mar',
@@ -919,252 +803,113 @@ const List<String> _monthLabels = <String>[
 ];
 
 class _MonthlyStat {
-  final String monthLabel;
   final double revenue;
   final int count;
-
-  const _MonthlyStat({
-    required this.monthLabel,
-    required this.revenue,
-    required this.count,
-  });
+  const _MonthlyStat({required this.revenue, required this.count});
 }
 
-class _TableHeaderText extends StatelessWidget {
-  final String text;
-  const _TableHeaderText(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        color: Color(0xFF2B2B2B),
-        fontSize: 12,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-  }
-}
-
-class _MonthlyLineChart extends StatelessWidget {
-  final List<double> data;
-  final List<String> labels;
-  final Color lineColor;
-
-  const _MonthlyLineChart({
-    required this.data,
-    required this.labels,
-    required this.lineColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Expanded(
-          child: CustomPaint(
-            painter: _MonthlyLineChartPainter(
-              data: data,
-              lineColor: lineColor,
-              gridColor: const Color(0xFFD7D7D7),
-            ),
-            child: const SizedBox.expand(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _ChartLabelsRow(labels: labels),
-      ],
-    );
-  }
-}
-
-class _MonthlyBarChart extends StatelessWidget {
-  final List<double> data;
-  final List<String> labels;
-  final Color barColor;
-
-  const _MonthlyBarChart({
-    required this.data,
-    required this.labels,
-    required this.barColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Expanded(
-          child: CustomPaint(
-            painter: _MonthlyBarChartPainter(
-              data: data,
-              barColor: barColor,
-              gridColor: const Color(0xFFD7D7D7),
-            ),
-            child: const SizedBox.expand(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _ChartLabelsRow(labels: labels),
-      ],
-    );
-  }
-}
-
-class _ChartLabelsRow extends StatelessWidget {
-  final List<String> labels;
-
-  const _ChartLabelsRow({required this.labels});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (final label in labels)
-          Expanded(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.grey.shade700,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _MonthlyLineChartPainter extends CustomPainter {
-  final List<double> data;
-  final Color lineColor;
-  final Color gridColor;
-
-  _MonthlyLineChartPainter({
-    required this.data,
-    required this.lineColor,
-    required this.gridColor,
-  });
+class _MonthlyPlot extends CustomPainter {
+  final List<double> values;
+  final bool bars;
+  _MonthlyPlot(this.values, this.bars);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = lineColor;
-
-    final gridPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = gridColor;
-
-    final plot = Rect.fromLTWH(12, 8, size.width - 18, size.height - 18);
-    final maxValue = math.max<double>(1, data.fold<double>(0, (a, b) => math.max(a, b)));
-    final gridSteps = 4;
-
-    for (int i = 0; i <= gridSteps; i++) {
-      final dy = plot.top + (plot.height * i / gridSteps);
-      canvas.drawLine(Offset(plot.left, dy), Offset(plot.right, dy), gridPaint);
+    final peak = values.reduce(math.max);
+    final step = math.max(1.0, (peak / 4).ceilToDouble());
+    final unit = math.pow(10, (math.log(step) / math.ln10).floor()).toDouble();
+    final interval = (step / unit).ceil() * unit;
+    final bottom = size.height - 24;
+    const top = 8.0;
+    final left = bars ? 30.0 : 48.0;
+    final slot = (size.width - left) / 12;
+    final grid = Paint()..color = _border;
+    final compact = NumberFormat.compact(locale: 'en_IN');
+    void tick(String value, double x, double y, {bool center = false}) {
+      final text = TextPainter(
+        text: TextSpan(
+          text: value,
+          style: TextStyle(
+            fontSize: center && slot < 26 ? 10 : 11,
+            color: _muted,
+          ),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      text.paint(
+        canvas,
+        Offset(x - text.width * (center ? .5 : 1), y - text.height / 2),
+      );
     }
 
-    final baseline = Offset(plot.left, plot.bottom);
-    canvas.drawLine(baseline, Offset(plot.right, plot.bottom), gridPaint);
-
-    if (data.every((value) => value == 0)) {
-      return;
-    }
-
-    final path = Path();
-    final points = <Offset>[];
-    for (int i = 0; i < data.length; i++) {
-      final x = data.length == 1
-          ? plot.left
-          : plot.left + (plot.width * i / (data.length - 1));
-      final y = plot.bottom - ((data[i] / maxValue) * plot.height);
-      final point = Offset(x, y);
-      points.add(point);
-      if (i == 0) {
-        path.moveTo(point.dx, point.dy);
-      } else {
-        path.lineTo(point.dx, point.dy);
+    for (var i = 0; i <= 4; i++) {
+      final y = bottom - (bottom - top) * i / 4;
+      tick('${bars ? '' : '₹'}${compact.format(i * interval)}', left - 8, y);
+      for (var x = left; x < size.width; x += 7) {
+        canvas.drawLine(
+          Offset(x, y),
+          Offset(math.min(x + 4, size.width), y),
+          grid,
+        );
       }
     }
 
-    canvas.drawPath(path, paint);
-
-    final fillPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = lineColor;
+    final points = <Offset>[];
+    for (var i = 0; i < 12; i++) {
+      final x = left + (i + .5) * slot;
+      final y = bottom - values[i] / (4 * interval) * (bottom - top);
+      points.add(Offset(x, y));
+      tick(
+        slot < 22 ? _monthLabels[i][0] : _monthLabels[i],
+        x,
+        size.height - 7,
+        center: true,
+      );
+      if (bars && values[i] > 0) {
+        final w = math.min(32.0, slot * .56);
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTRB(x - w / 2, y, x + w / 2, bottom),
+            topLeft: const Radius.circular(5),
+            topRight: const Radius.circular(5),
+          ),
+          Paint()..color = _teal,
+        );
+      }
+    }
+    if (bars) return;
+    final line = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i < points.length; i++) {
+      final a = points[i - 1], b = points[i];
+      line.cubicTo(a.dx + slot * .4, a.dy, b.dx - slot * .4, b.dy, b.dx, b.dy);
+    }
+    final fill = Path.from(line)
+      ..lineTo(points.last.dx, bottom)
+      ..lineTo(points.first.dx, bottom)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x4DEC6729), Color(0x06EC6729)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      line,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = _orange,
+    );
     for (final point in points) {
-      canvas.drawCircle(point, 3.4, fillPaint);
+      canvas.drawCircle(point, 3.5, Paint()..color = _orange);
+      canvas.drawCircle(point, 1.6, Paint()..color = Colors.white);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _MonthlyLineChartPainter oldDelegate) {
-    return oldDelegate.data != data ||
-        oldDelegate.lineColor != lineColor ||
-        oldDelegate.gridColor != gridColor;
-  }
-}
-
-class _MonthlyBarChartPainter extends CustomPainter {
-  final List<double> data;
-  final Color barColor;
-  final Color gridColor;
-
-  _MonthlyBarChartPainter({
-    required this.data,
-    required this.barColor,
-    required this.gridColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-
-    final gridPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = gridColor;
-
-    final barPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = barColor;
-
-    final plot = Rect.fromLTWH(12, 8, size.width - 18, size.height - 18);
-    final maxValue = math.max<double>(1, data.fold<double>(0, (a, b) => math.max(a, b)));
-    final gridSteps = 4;
-
-    for (int i = 0; i <= gridSteps; i++) {
-      final dy = plot.top + (plot.height * i / gridSteps);
-      canvas.drawLine(Offset(plot.left, dy), Offset(plot.right, dy), gridPaint);
-    }
-
-    final n = data.length;
-    if (n == 0) return;
-    final cellW = plot.width / n;
-    final barW = math.max<double>(6, cellW * 0.56);
-
-    for (int i = 0; i < n; i++) {
-      final value = data[i];
-      final h = (value / maxValue) * plot.height;
-      final left = plot.left + (cellW * i) + ((cellW - barW) / 2);
-      final top = plot.bottom - h;
-      final rect = Rect.fromLTWH(left, top, barW, h);
-      canvas.drawRect(rect, barPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MonthlyBarChartPainter oldDelegate) {
-    return oldDelegate.data != data ||
-        oldDelegate.barColor != barColor ||
-        oldDelegate.gridColor != gridColor;
-  }
+  bool shouldRepaint(_MonthlyPlot oldDelegate) =>
+      values != oldDelegate.values || bars != oldDelegate.bars;
 }
