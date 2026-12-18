@@ -114,12 +114,12 @@ class AppDatabase {
 
   static Future<String> nextInvoiceNumber(DateTime date) async {
     final d = await db;
-    final month = date.toIso8601String().substring(0, 7);
+    final year = date.toIso8601String().substring(0, 4);
     final rows = await d.query(
       'sales_hdr',
       columns: ['inv_no'],
-      where: 'substr(inv_dt, 1, 7) = ?',
-      whereArgs: [month],
+      where: 'substr(inv_dt, 1, 4) = ?',
+      whereArgs: [year],
       orderBy: 'id DESC',
     );
 

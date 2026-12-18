@@ -360,7 +360,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
     final refreshNumber = _currentId == null &&
         _invNo.text == _suggestedNumber &&
-        !DateUtils.isSameMonth(_invDt, picked);
+        _invDt?.year != picked.year;
     setState(() => _invDt = picked);
     if (refreshNumber) {
       final number = await AppDatabase.nextInvoiceNumber(picked);
