@@ -297,32 +297,47 @@ class _ClassicForm {
   String _money(double v) => v.toStringAsFixed(2);
   String _optional(double v) => v == 0 ? '' : _money(v);
 
+  // Shared edges keep the headings, product rows and totals aligned.
+  // Each tax group has 52 units for the percentage and 69 for the amount.
+  static const _edges = <double>[
+    0,
+    36,
+    200,
+    268,
+    316,
+    360,
+    434,
+    512,
+    574,
+    652,
+    704,
+    773,
+    825,
+    894,
+    946,
+    1015,
+    1067,
+    1136,
+    _width,
+  ];
+
+  void _cell(int i, String text, double y, double height, {double size = 14}) {
+    const padding = 4.0;
+    label(
+      text,
+      _edges[i] + padding,
+      y,
+      _edges[i + 1] - _edges[i] - 2 * padding,
+      height,
+      size: size,
+      align: _center,
+    );
+  }
+
   void items(Iterable<SalesLn> lines) {
-    // Column edges are shared by the grouped headings, items and totals.
-    const edges = <double>[
-      0,
-      44,
-      251,
-      328,
-      385,
-      435,
-      496,
-      562,
-      623,
-      693,
-      740,
-      806,
-      853,
-      919,
-      967,
-      1029,
-      1077,
-      1137,
-      _width,
-    ];
     const headings = [
       'Sl\nNo.',
-      'Name of Product / Service',
+      'Name of Product /\nService',
       'HSN\nACS',
       'UOM',
       'Qty.',
@@ -332,47 +347,29 @@ class _ClassicForm {
       'Taxable\nValue',
     ];
     const taxes = ['CGST', 'SGST', 'IGST', 'CESS'];
-    for (var i = 1; i < edges.length - 1; i++) {
+    for (var i = 1; i < _edges.length - 1; i++) {
       final sub = i >= 10 && i.isEven;
-      _vertical(edges[i], sub ? 393 : 372, i < 4 ? 621 : 654);
+      _vertical(_edges[i], sub ? 393 : 372, i < 4 ? 621 : 654);
     }
-    _horizontal(393, edges[9], edges[17]);
-    void cell(
-      int i,
-      String text,
-      double y,
-      double height, {
-      double size = 16,
-      pw.Alignment align = _center,
-    }) {
-      label(
-        text,
-        edges[i] + 2,
-        y,
-        edges[i + 1] - edges[i] - 4,
-        height,
-        size: size,
-        align: align,
-      );
-    }
-
+    _horizontal(393, _edges[9], _edges[17]);
     for (var i = 0; i < headings.length; i++) {
-      cell(i, headings[i], 372, 45);
+      _cell(i, headings[i], 372, 45);
     }
     for (var i = 0; i < taxes.length; i++) {
       final col = 9 + 2 * i;
       label(
         taxes[i],
-        edges[col],
+        _edges[col],
         372,
-        edges[col + 2] - edges[col],
+        _edges[col + 2] - _edges[col],
         21,
+        size: 14,
         align: _center,
       );
-      cell(col, 'Rate %', 393, 24);
-      cell(col + 1, 'Amount', 393, 24);
+      _cell(col, 'Rate %', 393, 24, size: 13);
+      _cell(col + 1, 'Amount', 393, 24, size: 13);
     }
-    cell(17, 'Total', 372, 45);
+    _cell(17, 'Total', 372, 45);
     var y = 421.0;
     for (final l in lines) {
       final values = [
@@ -381,7 +378,7 @@ class _ClassicForm {
         l.hsn,
         l.uom,
         l.qty.toString().replaceFirst(RegExp(r'\.0$'), ''),
-        l.rate.toString(),
+        _money(l.rate),
         _money(l.amt),
         _optional(l.dis),
         _money(l.amt),
@@ -396,16 +393,7 @@ class _ClassicForm {
         _money(l.total),
       ];
       for (var i = 0; i < values.length; i++) {
-        cell(
-          i,
-          values[i],
-          y,
-          19,
-          size: 14,
-          align: i == 1
-              ? pw.Alignment.centerLeft
-              : (i == 2 || i == 3 ? _center : _right),
-        );
+        _cell(i, values[i], y, 19);
       }
       y += 19.5;
     }
@@ -418,8 +406,8 @@ class _ClassicForm {
     final cgst = sum((l) => l.cgstA);
     final sgst = sum((l) => l.sgstA);
     final igst = sum((l) => l.igstA);
-    label('Total', 10, 621, 365, 33, bold: true, align: _right);
-    label(_money(total), 1140, 621, 82, 33, align: _right);
+    label('Total', 0, 621, _edges[4], 33, bold: true, align: _center);
+    _cell(17, _money(total), 621, 33, size: 16);
 
     _vertical(797, 654, 904);
     _horizontal(727, 0, 797);
