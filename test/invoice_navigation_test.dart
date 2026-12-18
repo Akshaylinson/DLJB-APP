@@ -5,6 +5,7 @@ import 'package:dljb_app/models/sales_hdr.dart';
 import 'package:dljb_app/screens/invoice_form.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -91,17 +92,13 @@ void main() {
     await check('Next', 'A', '2 of 3 records');
     await check('Prev', 'Edited', '1 of 3 records');
     await tester.tap(find.text('New'));
-    for (
-      var i = 0;
-      i < 100 && find.text('New Record').evaluate().isEmpty;
-      i++
-    ) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
+    await waitForForm();
     expect(find.text('New Record'), findsOneWidget);
+    expect(find.text('01'), findsOneWidget);
+    expect(
+      find.text(DateFormat('dd-MM-yyyy').format(DateTime.now())),
+      findsNWidgets(2),
+    );
     await tester.enterText(find.byType(TextFormField).at(7), 'Buyer');
     await tester.enterText(find.byType(TextFormField).at(13), 'Recipient');
     await tester.enterText(find.byType(TextFormField).first, 'Newest');

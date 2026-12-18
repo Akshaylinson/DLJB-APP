@@ -30,6 +30,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   // controllers
   final _invNo  = TextEditingController();
+  String? _suggestedNumber;
   final _revCgC = TextEditingController(text: '0.00');
   final _state  = TextEditingController();
   final _staCd  = TextEditingController();
@@ -73,7 +74,6 @@ class _InvoiceFormState extends State<InvoiceForm> {
   Future<void> _loadData() async {
     try {
       _defaultRates = await AppDatabase.getDefaultRates();
-      final strings = await AppDatabase.getDefaultStrings();
       _allIds = await AppDatabase.getAllHdrIds();
 
       final initialId = widget.hdrId;
@@ -81,16 +81,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
         _currentIndex = _allIds.indexOf(initialId);
         await _loadRecord(initialId);
       } else {
-        _currentIndex = _allIds.length;
-        _bDet.text   = strings[SettingsDb.keyBankDet] ?? '';
-        _termc.text  = strings[SettingsDb.keyTermsc]  ?? '';
-        _sName.text  = strings[SettingsDb.keyCoName]  ?? '';
-        _sAdd.text   = strings[SettingsDb.keyCoAdd]   ?? '';
-        _sPh.text    = strings[SettingsDb.keyCoPhone] ?? '';
-        _sGst.text   = strings[SettingsDb.keyCoGst]   ?? '';
-        _sStat.text  = strings[SettingsDb.keyCoState] ?? '';
-        _ssCd.text   = strings[SettingsDb.keyCoStCd]  ?? '';
-        _lines = [_emptyLine(1)];
+        await _prepareNewRecord();
       }
     } catch (e) {
       debugPrint('_loadData error: $e');
@@ -174,10 +165,29 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   Future<void> _newRecord() async {
     if (_loading || _saving) return;
+    setState(() => _loading = true);
+    try {
+      await _prepareNewRecord();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _prepareNewRecord() async {
+    final today = DateUtils.dateOnly(DateTime.now());
     final strings = await AppDatabase.getDefaultStrings();
-    if (!mounted || _loading || _saving) return;
+    final number = await AppDatabase.nextInvoiceNumber(today);
+    if (!mounted) return;
+
     _currentIndex = _allIds.length;
-    _clearForm();
+    for (final controller in _allControllers) {
+      controller.clear();
+    }
+    _revCgC.text = '0.00';
+    _invDt = today;
+    _dtSup = today;
+    _suggestedNumber = number;
+    _invNo.text = number;
     _bDet.text   = strings[SettingsDb.keyBankDet] ?? '';
     _termc.text  = strings[SettingsDb.keyTermsc]  ?? '';
     _sName.text  = strings[SettingsDb.keyCoName]  ?? '';
@@ -187,15 +197,6 @@ class _InvoiceFormState extends State<InvoiceForm> {
     _sStat.text  = strings[SettingsDb.keyCoState] ?? '';
     _ssCd.text   = strings[SettingsDb.keyCoStCd]  ?? '';
     _lines = [_emptyLine(1)];
-    setState(() {});
-  }
-
-  void _clearForm() {
-    for (final c in _allControllers) { c.clear(); }
-    _revCgC.text = '0.00';
-    _invDt = null;
-    _dtSup = null;
-    _lines = [];
   }
 
   Future<void> _navigate(int newIndex) async {
@@ -283,7 +284,25 @@ class _InvoiceFormState extends State<InvoiceForm> {
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
-    if (picked != null) setState(() => isInvDt ? _invDt = picked : _dtSup = picked);
+    if (!mounted || picked == null) return;
+    if (!isInvDt) {
+      setState(() => _dtSup = picked);
+      return;
+    }
+
+    final refreshNumber = _currentId == null &&
+        _invNo.text == _suggestedNumber &&
+        !DateUtils.isSameMonth(_invDt, picked);
+    setState(() => _invDt = picked);
+    if (refreshNumber) {
+      final number = await AppDatabase.nextInvoiceNumber(picked);
+      if (!mounted || _saving || _loading || _currentId != null ||
+          _invDt != picked || _invNo.text != _suggestedNumber) {
+        return;
+      }
+      _suggestedNumber = number;
+      _invNo.text = number;
+    }
   }
 
   List<TextEditingController> get _allControllers => [

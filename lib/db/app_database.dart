@@ -103,6 +103,37 @@ class AppDatabase {
     return rows.map(SalesHdr.fromMap).toList();
   }
 
+  static Future<String> nextInvoiceNumber(DateTime date) async {
+    final d = await db;
+    final month = date.toIso8601String().substring(0, 7);
+    final rows = await d.query(
+      'sales_hdr',
+      columns: ['inv_no'],
+      where: 'substr(inv_dt, 1, 7) = ?',
+      whereArgs: [month],
+      orderBy: 'id DESC',
+    );
+
+    // Start after the latest numeric invoice and skip numbers already used
+    // if someone manually restarted the sequence within this month.
+    final used = <int>{};
+    final digits = RegExp(r'^\d+$');
+    var width = 2;
+    for (final row in rows) {
+      final text = (row['inv_no'] as String?)?.trim() ?? '';
+      if (!digits.hasMatch(text)) continue;
+      final number = int.tryParse(text);
+      if (number == null) continue;
+      if (used.isEmpty && text.startsWith('0')) width = text.length;
+      used.add(number);
+    }
+    var next = used.isEmpty ? 1 : used.first + 1;
+    while (used.contains(next)) {
+      next++;
+    }
+    return next.toString().padLeft(width, '0');
+  }
+
   static Future<List<int>> getAllHdrIds() async {
     final d = await db;
     final rows = await d.query('sales_hdr', columns: ['id'], orderBy: 'id ASC');
