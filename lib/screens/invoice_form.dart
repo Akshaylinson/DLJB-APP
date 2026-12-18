@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../db/app_database.dart';
+import '../sync/invoice_sync.dart';
+import '../sync/sheets_client.dart';
 import '../db/invoice_history.dart';
 import '../widgets/invoice_autocomplete.dart';
 import '../db/settings_db.dart';
@@ -143,15 +145,18 @@ class _InvoiceFormState extends State<InvoiceForm> {
     setState(() => _saving = true);
     final hdr = _currentHdr();
     try {
-      final id = hdr.id;
-      if (id == null) {
-        final newId = await AppDatabase.insertHdr(hdr);
-        _allIds.add(newId);
+      final id = await InvoiceSync.instance.save(hdr, List.of(_lines));
+      if (hdr.id == null) {
+        _allIds.add(id);
         _currentIndex = _allIds.length - 1;
-      } else {
-        await AppDatabase.updateHdr(hdr);
       }
-      await AppDatabase.replaceLinesForHdr(_currentId!, _lines);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is SyncError ? error.message :
+            'Save could not be confirmed. Refresh the dashboard before retrying.'),
+      ));
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -185,7 +190,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
     setState(() => _loading = true);
     var deleted = false;
     try {
-      await AppDatabase.deleteHdr(id);
+      await InvoiceSync.instance.delete(id);
       deleted = true;
       if (!mounted) return;
       _allIds.removeAt(_currentIndex);
@@ -279,6 +284,18 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   Future<void> _printDirect() async {
     try {
+      if (await InvoiceSync.instance.endpoint() != null) {
+        final saved = _currentId == null ? null : await AppDatabase.getHdr(_currentId!);
+        if (!mounted) return;
+        if (saved == null || saved.invNo != _invNo.text.trim() ||
+            !DateUtils.isSameDay(saved.invDt, _invDt)) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Save the invoice in Sheets to confirm its number before printing.'),
+          ));
+          return;
+        }
+      }
+      if (!mounted) return;
       final template = await choosePrintTemplate(context);
       if (template == null || !mounted) return;
 
@@ -373,7 +390,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
       borderSide: const BorderSide(color: Color(0xFFCBD3DF)),
     );
     final theme = Theme.of(context);
-    return Theme(
+    final form = Theme(
       data: theme.copyWith(
         colorScheme: theme.colorScheme.copyWith(primary: invoiceAccent),
         inputDecorationTheme: InputDecorationTheme(
@@ -473,6 +490,10 @@ class _InvoiceFormState extends State<InvoiceForm> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !_saving,
+      child: AbsorbPointer(absorbing: _saving, child: form),
     );
   }
 

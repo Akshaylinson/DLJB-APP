@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../db/app_database.dart';
 import '../db/settings_db.dart';
+import 'sheets_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -238,6 +239,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               stacked: !wide,
                               gap: gap,
+                            ),
+                            Material(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                leading: const Icon(Icons.cloud_sync_outlined, color: _accent),
+                                title: const Text('Google Sheets'),
+                                subtitle: const Text('Manage invoice sync across devices'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => Navigator.push(context, MaterialPageRoute(
+                                  builder: (_) => const SheetsScreen(),
+                                )),
+                              ),
                             ),
                           ],
                         );

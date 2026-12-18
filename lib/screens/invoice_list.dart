@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../db/app_database.dart';
+import '../sync/invoice_sync.dart';
+import '../sync/sheets_client.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
 import '../widgets/delete_invoice_dialog.dart';
@@ -44,7 +46,24 @@ class _InvoiceMonthGroup {
   _InvoiceMonthGroup({required this.label});
 }
 
-class _InvoiceListScreenState extends State<InvoiceListScreen> {
+class _InvoiceListScreenState extends State<InvoiceListScreen> with WidgetsBindingObserver {
+  bool _linked = false;
+  String? _syncWarning;
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _linked && !_loading &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      _load();
+    }
+  }
+
   List<SalesHdr> _invoices = [];
   Map<String, String> _settings = {};
   bool _loading = true;
@@ -57,12 +76,20 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   Future<void> _load() async {
     if (!mounted) return;
     setState(() => _loading = true);
+    _syncWarning = null;
+    try {
+      _linked = await InvoiceSync.instance.refresh();
+    } catch (error) {
+      _linked = true;
+      _syncWarning = error is SyncError ? error.message : 'Sync failed. Check Settings.';
+    }
     final results = await Future.wait([
       AppDatabase.getAllHdr(),
       AppDatabase.getDefaultStrings(),
@@ -92,8 +119,18 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
 
   Future<void> _delete(SalesHdr hdr) async {
     if (hdr.id != null && await confirmInvoiceDeletion(context, hdr)) {
-      await AppDatabase.deleteHdr(hdr.id!);
-      await _load();
+      if (!mounted) return;
+      setState(() => _loading = true);
+      try {
+        await InvoiceSync.instance.delete(hdr.id!);
+        await _load();
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error is SyncError ? error.message : 'Deletion unconfirmed. Refresh to check.'),
+        ));
+      }
     }
   }
 
@@ -180,7 +217,20 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
             final groups = _groups();
             return Column(
               children: [
-                _toolbar(margin, compact),
+                AbsorbPointer(absorbing: _loading, child: _toolbar(margin, compact)),
+                if (_linked && !_loading)
+                  Container(
+                    color: _syncWarning == null ? const Color(0xFFE3F5EF) : const Color(0xFFFFF1DF),
+                    padding: EdgeInsets.symmetric(horizontal: margin),
+                    child: Row(children: [
+                      Icon(_syncWarning == null ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+                          size: 18, color: _ink),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(_syncWarning == null ? 'Google Sheets synced'
+                          : 'Showing local invoices. $_syncWarning', style: _caption)),
+                      IconButton(tooltip: 'Sync now', onPressed: _load, icon: const Icon(Icons.refresh)),
+                    ]),
+                  ),
                 Expanded(
                   child: _loading
                       ? const Center(

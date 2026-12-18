@@ -25,7 +25,14 @@ class AppDatabase {
       version: 2,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
-      onOpen: (db) => SettingsDb.ensureTable(db),
+      onOpen: (db) async {
+        await SettingsDb.ensureTable(db);
+        await db.execute('''CREATE TABLE IF NOT EXISTS sheets_config (
+          singleton INTEGER PRIMARY KEY CHECK(singleton=1), url TEXT NOT NULL,
+          book TEXT NOT NULL, secret_id TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE IF NOT EXISTS sheets_links (
+          local_id INTEGER PRIMARY KEY, remote_id TEXT UNIQUE NOT NULL, revision TEXT NOT NULL)''');
+      },
     );
   }
 
