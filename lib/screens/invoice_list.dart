@@ -280,16 +280,13 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> with WidgetsBindi
     ),
     child: Row(
       children: [
-        Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: _orange,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Icon(
-            Icons.receipt_long_rounded,
-            size: 22,
-            color: Colors.white,
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.asset(
+            'assests/logo/applogo.png',
+            width: 36,
+            height: 36,
+            fit: BoxFit.cover,
           ),
         ),
         const SizedBox(width: 9),

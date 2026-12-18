@@ -1,6 +1,6 @@
 # Invo
 
-A new Flutter project.
+GST billing application. See [Building Invo](BUILDING.md) for Linux, Windows and Android release instructions.
 
 ## Getting Started
 

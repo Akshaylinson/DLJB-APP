@@ -35,5 +35,5 @@ add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
 )
 
 install(FILES "${APP_ICON_SOURCE}"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}/resources"
+  DESTINATION "resources"
   COMPONENT Runtime)
