@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../db/app_database.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
+import '../widgets/delete_invoice_dialog.dart';
 import 'invoice_form.dart';
 import 'settings_screen.dart';
 
@@ -81,24 +82,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   }
 
   Future<void> _delete(SalesHdr hdr) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete Invoice'),
-        content: Text('Delete invoice ${hdr.invNo}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    if (confirm == true && hdr.id != null) {
+    if (hdr.id != null && await confirmInvoiceDeletion(context, hdr)) {
       await AppDatabase.deleteHdr(hdr.id!);
       await _load();
     }

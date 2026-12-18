@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import '../db/app_database.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
+import '../widgets/delete_invoice_dialog.dart';
 import '../models/sales_ln.dart';
 import '../utils/amount_words.dart';
 import '../utils/invoice_template.dart';
@@ -157,9 +158,61 @@ class _InvoiceFormState extends State<InvoiceForm> {
       if (mounted) setState(() => _saving = false);
     }
     if (mounted) {
+      _showRecordMessage('Invoice saved');
+    }
+  }
+
+  void _showRecordMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 68),
+        duration: const Duration(seconds: 2),
+      ));
+  }
+
+  Future<void> _deleteRecord() async {
+    final id = _currentId;
+    if (id == null || _loading || _saving) return;
+
+    // Identify the saved bill even if the user has edited the form.
+    final saved = await AppDatabase.getHdr(id);
+    if (!mounted || saved == null || _currentId != id || _loading || _saving) return;
+    final confirmed = await confirmInvoiceDeletion(context, saved);
+    if (!confirmed || !mounted || _currentId != id || _loading || _saving) return;
+
+    setState(() => _loading = true);
+    var deleted = false;
+    try {
+      await AppDatabase.deleteHdr(id);
+      deleted = true;
+      if (!mounted) return;
+      _allIds.removeAt(_currentIndex);
+      if (_allIds.isEmpty) {
+        await _prepareNewRecord();
+      } else {
+        // Keep the same position unless the last record was removed.
+        if (_currentIndex == _allIds.length) _currentIndex--;
+        await _loadRecord(_allIds[_currentIndex]);
+      }
+      if (mounted) {
+        _showRecordMessage('Invoice ${saved.invNo} deleted');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      if (deleted) {
+        Navigator.pop(context);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invoice saved'), backgroundColor: Colors.green, duration: Duration(seconds: 1)),
+        SnackBar(content: Text(deleted
+            ? 'Invoice deleted. Could not load the next invoice: $error'
+            : 'Could not delete invoice: $error')),
       );
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -653,6 +706,8 @@ class _InvoiceFormState extends State<InvoiceForm> {
             const SizedBox(width: 4),
             _navBtn(Icons.add_box_outlined, 'New',      _newRecord),
             _navBtn(Icons.save_outlined,    'Save',     _save),
+            _navBtn(Icons.delete_outline, 'Delete',
+                _currentId == null || _loading || _saving ? null : _deleteRecord),
             const SizedBox(width: 4),
             Container(width: 1, height: 36, color: Colors.white24),
             const SizedBox(width: 4),
@@ -665,7 +720,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
         ),
       );
 
-  Widget _navBtn(IconData icon, String tooltip, VoidCallback onTap) => Tooltip(
+  Widget _navBtn(IconData icon, String tooltip, VoidCallback? onTap) => Tooltip(
         message: tooltip,
         child: InkWell(
           onTap: onTap,
@@ -675,8 +730,8 @@ class _InvoiceFormState extends State<InvoiceForm> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: Colors.white, size: 20),
-                Text(tooltip, style: const TextStyle(color: Colors.white70, fontSize: 9)),
+                Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 20),
+                Text(tooltip, style: TextStyle(color: onTap == null ? Colors.white30 : Colors.white70, fontSize: 9)),
               ],
             ),
           ),

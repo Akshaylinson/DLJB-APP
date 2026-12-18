@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dljb_app/db/app_database.dart';
 import 'package:dljb_app/models/sales_hdr.dart';
+import 'package:dljb_app/models/sales_ln.dart';
 import 'package:dljb_app/screens/invoice_form.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,7 @@ void main() {
           rName: 'Buyer',
           sName: 'Recipient',
           invNo: 'A',
+          taxAt: 1250,
           invDt: DateTime(2026, 2),
         ),
       );
@@ -47,6 +49,9 @@ void main() {
           invNo: 'M',
           invDt: DateTime(2026, 1),
         ),
+      );
+      await AppDatabase.insertLn(
+        SalesLn(hdrId: middle, prod: 'Table', total: 1250),
       );
     });
     addTearDown(() async {
@@ -105,5 +110,60 @@ void main() {
     await check('Save', 'Newest', '4 of 4 records');
     await check('Prev', 'M', '3 of 4 records');
     await check('Last', 'Newest', '4 of 4 records');
+
+    Future<void> openDelete(String number) async {
+      await tester.tap(find.text('Delete'));
+      for (
+        var i = 0;
+        i < 100 && find.byType(AlertDialog).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Delete invoice $number?'), findsOneWidget);
+    }
+
+    Future<void> confirmDelete(String number) async {
+      await openDelete(number);
+      await tester.tap(find.text('Delete invoice'));
+      await waitForForm();
+      await tester.pumpAndSettle();
+    }
+
+    await check('Prev', 'M', '3 of 4 records');
+    await check('Prev', 'A', '2 of 4 records');
+    await tester.enterText(find.byType(TextFormField).first, 'Unsaved');
+    await openDelete('A');
+    expect(find.text('Invoice date: 01-02-2026'), findsOneWidget);
+    expect(find.text('Billed to: Buyer'), findsOneWidget);
+    expect(find.text('Total: ₹1,250.00'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved'), findsOneWidget);
+    await tester.runAsync(() async {
+      expect((await AppDatabase.getHdr(middle))?.invNo, 'A');
+      expect(await AppDatabase.getLinesForHdr(middle), hasLength(1));
+    });
+
+    await confirmDelete('A');
+    expect(find.text('M'), findsOneWidget);
+    expect(find.text('2 of 3 records'), findsOneWidget);
+    await tester.runAsync(() async {
+      expect(await AppDatabase.getHdr(middle), isNull);
+      expect(await AppDatabase.getLinesForHdr(middle), isEmpty);
+    });
+    await check('Last', 'Newest', '3 of 3 records');
+    await confirmDelete('Newest');
+    expect(find.text('M'), findsOneWidget);
+    await confirmDelete('M');
+    await confirmDelete('Edited');
+    expect(find.text('New Record'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }

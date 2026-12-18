@@ -93,8 +93,10 @@ class AppDatabase {
 
   static Future<void> deleteHdr(int id) async {
     final d = await db;
-    await d.delete('sales_hdr', where: 'id = ?', whereArgs: [id]);
-    await d.delete('sales_ln', where: 'hdr_id = ?', whereArgs: [id]);
+    await d.transaction((txn) async {
+      await txn.delete('sales_ln', where: 'hdr_id = ?', whereArgs: [id]);
+      await txn.delete('sales_hdr', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   static Future<List<SalesHdr>> getAllHdr() async {
