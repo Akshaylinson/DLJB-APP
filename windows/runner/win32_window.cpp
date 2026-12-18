@@ -166,7 +166,7 @@ LRESULT CALLBACK Win32Window::WndProc(HWND const window,
     auto that = static_cast<Win32Window*>(window_struct->lpCreateParams);
     EnableFullDpiSupportIfAvailable(window);
     that->window_handle_ = window;
-  } else if (Win32Window* that = GetThisFromHandle(window)) {
+  } else if (auto* that = GetThisFromHandle(window); that != nullptr) {
     return that->MessageHandler(window, message, wparam, lparam);
   }
 
@@ -216,9 +216,10 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
-  }
 
-  return DefWindowProc(window_handle_, message, wparam, lparam);
+    default:
+      return DefWindowProc(window_handle_, message, wparam, lparam);
+  }
 }
 
 void Win32Window::Destroy() {
