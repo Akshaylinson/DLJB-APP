@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/sales_ln.dart';
+import 'invoice_fields.dart';
 
 class LineItemRow extends StatefulWidget {
   final SalesLn line;
@@ -74,82 +75,107 @@ class _LineItemRowState extends State<LineItemRow> {
         cessR: double.tryParse(_cessR.text) ?? 0,
       );
 
-  // fixed-width cell — no Expanded, pure fixed SizedBox
-  Widget _cell(TextEditingController ctrl, double w, {TextInputType? type}) => SizedBox(
-        width: w,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-          child: TextField(
-            controller: ctrl,
-            keyboardType: type,
-            style: const TextStyle(fontSize: 11),
-            decoration: const InputDecoration(
-              filled: true,
-              fillColor: Color(0xFFFAFAFA),
-              border: OutlineInputBorder(borderSide: BorderSide(color: Color(0xFFCCCCCC))),
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+  Widget _input(
+    String label,
+    TextEditingController controller, {
+    bool numeric = false,
+  }) => InvoiceField(
+    label,
+    TextField(
+      controller: controller,
+      keyboardType: numeric
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : null,
+      style: invoiceInput,
+    ),
+  );
+
+  Widget _amount(String label, double value, {bool total = false}) =>
+      InvoiceField(
+        label,
+        InputDecorator(
+          decoration: InputDecoration(
+            fillColor: total ? const Color(0xFFE6F6F3) : const Color(0xFFF5F7FA),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide.none,
+              borderRadius: BorderRadius.circular(9),
             ),
           ),
-        ),
-      );
-
-  Widget _readCell(String val, double w, {bool bold = false}) => SizedBox(
-        width: w,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Text(val,
-              style: TextStyle(fontSize: 11, fontWeight: bold ? FontWeight.bold : FontWeight.normal),
-              textAlign: TextAlign.right),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              value.toStringAsFixed(2),
+              style: total
+                  ? invoiceInput.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF086D66),
+                    )
+                  : invoiceInput,
+            ),
+          ),
         ),
       );
 
   @override
   Widget build(BuildContext context) {
-    final l   = widget.line;
-    final num = const TextInputType.numberWithOptions(decimal: true);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: widget.index.isEven ? const Color(0xFFF5F8FF) : Colors.white,
-        border: const Border(bottom: BorderSide(color: Color(0xFFDDDDDD))),
-      ),
-      child: Row(
-        children: [
-          // Sl No
-          SizedBox(
-            width: 40,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text('${widget.index + 1}', style: const TextStyle(fontSize: 11), textAlign: TextAlign.center),
+    final line = widget.line;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1, color: invoiceBorder),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Item ${widget.index + 1}',
+                style: invoiceLabel.copyWith(color: invoiceMuted),
+              ),
             ),
-          ),
-          _cell(_prod, 180),
-          _cell(_hsn,  80),
-          _cell(_uom,  60),
-          _cell(_qty,  60, type: num),
-          _cell(_rate, 80, type: num),
-          _readCell(l.amt.toStringAsFixed(2),   90),
-          _cell(_dis,  80, type: num),
-          _readCell(l.amt.toStringAsFixed(2),  100),   // taxable = amt
-          _cell(_cgstR, 80, type: num),
-          _readCell(l.cgstA.toStringAsFixed(2), 80),
-          _cell(_sgstR, 80, type: num),
-          _readCell(l.sgstA.toStringAsFixed(2), 80),
-          _cell(_igstR, 80, type: num),
-          _readCell(l.igstA.toStringAsFixed(2), 80),
-          _cell(_cessR, 80, type: num),
-          _readCell(l.cessA.toStringAsFixed(2), 80),
-          _readCell(l.total.toStringAsFixed(2), 90, bold: true),
-          if (widget.onRemove != null)
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline, color: Colors.red, size: 16),
-              onPressed: widget.onRemove,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-            ),
-        ],
-      ),
+            if (widget.onRemove != null)
+              IconButton(
+                tooltip: 'Remove item',
+                icon: const Icon(
+                  Icons.remove_circle_outline,
+                  color: Color(0xFFB33D3D),
+                  size: 20,
+                ),
+                onPressed: widget.onRemove,
+              )
+            else
+              const SizedBox(height: 42),
+          ],
+        ),
+        LayoutBuilder(
+          builder: (_, box) {
+            final columns = box.maxWidth >= 1100
+                ? 10
+                : box.maxWidth >= 560
+                ? 5
+                : 2;
+            return InvoiceGrid(columns, [
+              (columns == 2 ? 2 : 3, _input('Product / service', _prod)),
+              (1, _input('HSN ACS', _hsn)),
+              (1, _input('UOM', _uom)),
+              (1, _input('Quantity', _qty, numeric: true)),
+              (1, _input('Rate', _rate, numeric: true)),
+              (1, _amount('Amount', line.amt)),
+              (1, _input('Less discount', _dis, numeric: true)),
+              (columns == 2 ? 2 : 1, _amount('Taxable value', line.amt)),
+              (1, _input('CGST rate', _cgstR, numeric: true)),
+              (1, _amount('CGST amount', line.cgstA)),
+              (1, _input('SGST rate', _sgstR, numeric: true)),
+              (1, _amount('SGST amount', line.sgstA)),
+              (1, _input('IGST rate', _igstR, numeric: true)),
+              (1, _amount('IGST amount', line.igstA)),
+              (1, _input('CESS rate', _cessR, numeric: true)),
+              (1, _amount('CESS amount', line.cessA)),
+              (2, _amount('Total', line.total, total: true)),
+            ]);
+          },
+        ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 

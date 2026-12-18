@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../db/app_database.dart';
+import '../db/invoice_history.dart';
+import '../widgets/invoice_autocomplete.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
 import '../widgets/delete_invoice_dialog.dart';
@@ -11,11 +13,7 @@ import '../utils/amount_words.dart';
 import '../utils/invoice_template.dart';
 import 'invoice_preview_screen.dart';
 import '../widgets/line_item_row.dart';
-
-// ── colour constants matching the FoxPro theme ──────────────────────────────
-const _kDark   = Color(0xFF2B2B2B);
-const _kOrange = Color(0xFFD4622A);
-const _kHeaderBg = Color(0xFF3A3A3A);
+import '../widgets/invoice_fields.dart';
 
 class InvoiceForm extends StatefulWidget {
   final int? hdrId;
@@ -365,452 +363,571 @@ class _InvoiceFormState extends State<InvoiceForm> {
     _bDet, _termc,
   ];
 
-  // ── build ────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     final recLabel = _currentId == null
         ? 'New Record'
         : '${_currentIndex + 1} of ${_allIds.length} records';
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF0F0F0),
-      body: Column(
-        children: [
-          _buildTitleBar(),
-          _buildOrangeBar(),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : Form(
-                    key: _formKey,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final w = constraints.maxWidth - 20; // subtract padding(10) each side
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.all(10),
-                          child: SizedBox(
-                            width: w,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildTopFields(w),
-                                const SizedBox(height: 8),
-                                _buildReceiverConsigneeRow(w),
-                                const SizedBox(height: 8),
-                                _buildItemsTable(),
-                                const SizedBox(height: 8),
-                                _buildBottomSection(w),
-                                const SizedBox(height: 20),
-                              ],
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(9),
+      borderSide: const BorderSide(color: Color(0xFFCBD3DF)),
+    );
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(primary: invoiceAccent),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: 12,
+          ),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: const BorderSide(color: invoiceAccent, width: 1.6),
+          ),
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F7FA),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final narrow = size.maxWidth < 760;
+              final pad = narrow ? 12.0 : 24.0;
+              return Column(
+                children: [
+                  _header(recLabel, narrow),
+                  Expanded(
+                    child: _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : Form(
+                            key: _formKey,
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.all(pad),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 1560,
+                                  ),
+                                  child: LayoutBuilder(
+                                    builder: (_, box) {
+                                      final cols = box.maxWidth >= 900 ? 2 : 1;
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: 16,
+                                        children: [
+                                          _details(),
+                                          InvoiceGrid(cols, [
+                                            (
+                                              1,
+                                              _party(
+                                                'Receiver (billed to)',
+                                                Icons.person_outline_rounded,
+                                                const Color(0xFF0B877F),
+                                                _rName,
+                                                _rAdd,
+                                                _rGst,
+                                                _rPh,
+                                                _rStat,
+                                                _rSCd,
+                                              ),
+                                            ),
+                                            (
+                                              1,
+                                              _party(
+                                                'Consignee (shipped to)',
+                                                Icons.local_shipping_outlined,
+                                                const Color(0xFF8152BB),
+                                                _sName,
+                                                _sAdd,
+                                                _sGst,
+                                                _sPh,
+                                                _sStat,
+                                                _ssCd,
+                                              ),
+                                            ),
+                                          ]),
+                                          _items(),
+                                          InvoiceGrid(cols, [
+                                            (1, _notes()),
+                                            (1, _totals()),
+                                          ]),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        );
-                      },
-                    ),
                   ),
+                  _actions(narrow),
+                ],
+              );
+            },
           ),
-          _buildNavBar(recLabel),
-        ],
+        ),
       ),
     );
   }
 
-  // ── title bar ────────────────────────────────────────────────────────────
-  Widget _buildTitleBar() => Container(
-        color: _kDark,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            const Text(':: Invo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-            const Spacer(),
-            IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 18),
-              onPressed: () => Navigator.pop(context),
-              tooltip: 'Back',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-          ],
-        ),
-      );
-
-  // ── orange sub-bar ───────────────────────────────────────────────────────
-  Widget _buildOrangeBar() => Container(
-        color: _kOrange,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(
-          children: [
-            const Text('Invoice Form', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            const Spacer(),
-            if (_saving)
-              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
-          ],
-        ),
-      );
-
-  // ── top fields row ───────────────────────────────────────────────────────
-  Widget _buildTopFields(double w) {
-    Widget fieldRow(List<Widget> fields) => Row(
-          spacing: 8,
-          children: [for (final field in fields) Expanded(child: field)],
-        );
-
+  Widget _header(String record, bool narrow) {
+    final navigation = [
+      _button('First', Icons.first_page, () => _navigate(0), compact: narrow),
+      _button(
+        'Prev',
+        Icons.chevron_left,
+        () => _navigate(_currentIndex - 1),
+        compact: narrow,
+      ),
+      _button(
+        'Next',
+        Icons.chevron_right,
+        () => _navigate(_currentIndex + 1),
+        compact: narrow,
+      ),
+      _button(
+        'Last',
+        Icons.last_page,
+        () => _navigate(_allIds.length - 1),
+        compact: narrow,
+      ),
+    ];
     return Container(
-      width: w,
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.grey.shade300)),
+      padding: EdgeInsets.fromLTRB(4, 6, narrow ? 10 : 22, 6),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: invoiceBorder)),
+      ),
       child: Column(
         children: [
-          fieldRow([
-            _lf('Invoice No:', _invNo, double.infinity, required: true),
-            _lf('Reverse Charge:', _revCgC, double.infinity, keyboardType: TextInputType.number),
-            _lf('State:', _state, double.infinity),
-            _lf('Transport Mode:', _traMd, double.infinity),
-            _df('Date of Supply:', _dtSup, false, double.infinity),
-          ]),
-          const SizedBox(height: 6),
-          fieldRow([
-            _df('Invoice Date:', _invDt, true, double.infinity),
-            const SizedBox.shrink(),
-            _lf('State Code:', _staCd, double.infinity),
-            _lf('Vehicle Number:', _vehNo, double.infinity),
-            _lf('Place of Supply:', _plSup, double.infinity),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  // ── receiver / consignee ─────────────────────────────────────────────────
-  Widget _buildReceiverConsigneeRow(double w) {
-    final half = (w - 8) / 2;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildPartyPanel('Details of Receiver  (Billed to)', _rName, _rAdd, _rGst, _rPh, _rStat, _rSCd, half),
-        const SizedBox(width: 8),
-        _buildPartyPanel('Details of Consignee  (Shipped to)', _sName, _sAdd, _sGst, _sPh, _sStat, _ssCd, half),
-      ],
-    );
-  }
-
-  Widget _buildPartyPanel(String title,
-      TextEditingController name, TextEditingController add,
-      TextEditingController gst, TextEditingController ph,
-      TextEditingController stat, TextEditingController scd, double w) {
-    // w includes 1px border each side; inner content = w - 2 (borders) - 16 (padding)
-    final inner = w - 18;
-    final third = (inner - 16) / 3; // 3 cols, 2 gaps of 8
-    return SizedBox(
-      width: w,
-      child: Container(
-        decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade400)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: w,
-              color: _kHeaderBg,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _lf('Name:', name, inner, required: true),
-                const SizedBox(height: 6),
-                _lf('Address:', add, inner, maxLines: 2),
-                const SizedBox(height: 6),
-                _lf('GSTIN:', gst, inner),
-                const SizedBox(height: 6),
-                Row(children: [
-                  _lf('Phone:', ph, third, keyboardType: TextInputType.phone),
-                  const SizedBox(width: 8),
-                  _lf('State:', stat, third),
-                  const SizedBox(width: 8),
-                  _lf('State Code:', scd, third),
-                ]),
-              ]),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── items table ──────────────────────────────────────────────────────────
-  Widget _buildItemsTable() => Container(
-        decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade400)),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
             children: [
-              _tableHeader(),
-              ..._lines.asMap().entries.map((e) => LineItemRow(
-                    key: ValueKey((_currentId, e.key)),
-                    line: e.value,
-                    index: e.key,
-                    onChanged: (updated) => setState(() => _lines[e.key] = updated),
-                    onRemove: _lines.length > 1
-                        ? () => setState(() {
-                              _lines.removeAt(e.key);
-                              for (int i = 0; i < _lines.length; i++) {
-                                _lines[i] = _lines[i].copyWith(slNo: i + 1);
-                              }
-                            })
-                        : null,
-                  )),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: TextButton.icon(
-                  onPressed: () => setState(() => _lines.add(_emptyLine(_lines.length + 1))),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Add Item'),
-                  style: TextButton.styleFrom(foregroundColor: _kOrange),
+              BackButton(
+                color: invoiceInk,
+                onPressed: () => Navigator.pop(context),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Invoice form',
+                        style: TextStyle(
+                          color: invoiceInk,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 21,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      record,
+                      style: const TextStyle(color: invoiceMuted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              if (!narrow) ...[...navigation, const SizedBox(width: 20)],
+              FilledButton.icon(
+                onPressed: _save,
+                icon: _saving
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check_rounded, size: 20),
+                label: const Text('Save'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: invoiceAccent,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-      );
-
-  Widget _tableHeader() => Container(
-        color: _kHeaderBg,
-        child: Row(children: [
-          _th('Sl No', 40),
-          _th('Name of Product / Service', 180),
-          _th('HSN ACS', 80),
-          _th('UOM', 60),
-          _th('QTY', 60),
-          _th('Rate', 80),
-          _th('Amount', 90),
-          _th('Less Disc.', 80),
-          _th('Taxable Value', 100),
-          _th('CGST Rate', 80),
-          _th('CGST Amt', 80),
-          _th('SGST Rate', 80),
-          _th('SGST Amt', 80),
-          _th('IGST Rate', 80),
-          _th('IGST Amt', 80),
-          _th('CESS Rate', 80),
-          _th('CESS Amt', 80),
-          _th('Total', 90),
-        ]),
-      );
-
-  Widget _th(String label, double w) => SizedBox(
-        width: w,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
-          child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-        ),
-      );
-
-  // ── bottom section ───────────────────────────────────────────────────────
-  Widget _buildBottomSection(double w) {
-    final leftW  = (w - 8) * 0.58;
-    final rightW = w - 8 - leftW;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildLeftBottom(leftW),
-        const SizedBox(width: 8),
-        _buildTotalsPanel(rightW),
-      ],
-    );
-  }
-
-  Widget _buildLeftBottom(double w) => SizedBox(
-        width: w,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionLabel('Total Invoice Amount in Words:'),
-            Container(
-              width: w,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.grey.shade400)),
-              child: Text(AmountWords.convert(_grandTotal),
-                  style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
+          if (narrow)
+            Row(
+              children: [
+                for (final button in navigation) Expanded(child: button),
+              ],
             ),
-            const SizedBox(height: 8),
-            _sectionLabel('Bank Details:'),
-            _textArea(_bDet, 5, w),
-            const SizedBox(height: 8),
-            _sectionLabel('Terms and Conditions:'),
-            _textArea(_termc, 5, w),
-          ],
-        ),
-      );
-
-  Widget _buildTotalsPanel(double w) {
-    final inner = w - 26; // padding 12 each side + 2px border
-    return SizedBox(
-      width: w,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFDE7),
-          border: Border.all(color: Colors.grey.shade400),
-        ),
-        child: Column(
-          children: [
-            _totRow('Total Amount Before Tax:', _amtBt, inner),
-            _totRow('Add: CGST:', _totalCgst, inner),
-            _totRow('Add: SGST:', _totalSgst, inner),
-            _totRow('Add: IGST:', _totalIgst, inner),
-            _totRow('Add: CESS:', _totalCess, inner),
-            _totRow('Tax Amount GST', _taxGst, inner),
-            const Divider(thickness: 1.5),
-            _totRow('Tax Amount After Tax:', _grandTotal, inner, bold: true, large: true),
-            const Divider(),
-            _totRow('GST Payable on Reverse charge:', _gstRv, inner),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _totRow(String label, double val, double w, {bool bold = false, bool large = false}) {
-    final labelW = w * 0.62;
-    final valW   = w * 0.38;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelW,
-            child: Text(label, style: TextStyle(fontSize: large ? 13 : 12, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
-          ),
-          SizedBox(
-            width: valW,
-            child: Text(val.toStringAsFixed(2), textAlign: TextAlign.right,
-                style: TextStyle(fontSize: large ? 15 : 12, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
-          ),
         ],
       ),
     );
   }
 
-  // ── nav bar ──────────────────────────────────────────────────────────────
-  Widget _buildNavBar(String recLabel) => Container(
-        color: _kDark,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          children: [
-            _navBtn(Icons.first_page,       'First',    () => _navigate(0)),
-            _navBtn(Icons.chevron_left,     'Prev',     () => _navigate(_currentIndex - 1)),
-            _navBtn(Icons.chevron_right,    'Next',     () => _navigate(_currentIndex + 1)),
-            _navBtn(Icons.last_page,        'Last',     () => _navigate(_allIds.length - 1)),
-            const SizedBox(width: 4),
-            _navBtn(Icons.add_box_outlined, 'New',      _newRecord),
-            _navBtn(Icons.save_outlined,    'Save',     _save),
-            _navBtn(Icons.delete_outline, 'Delete',
-                _currentId == null || _loading || _saving ? null : _deleteRecord),
-            const SizedBox(width: 4),
-            Container(width: 1, height: 36, color: Colors.white24),
-            const SizedBox(width: 4),
-            _navBtn(Icons.preview_outlined,  'Preview', _printPreview),
-            _navBtn(Icons.print_outlined,    'Print',   _printDirect),
-            const Spacer(),
-            Text(recLabel, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(width: 8),
-          ],
-        ),
-      );
+  Widget _actions(bool narrow) {
+    final actions = [
+      _button(
+        'New',
+        Icons.add_rounded,
+        _newRecord,
+        compact: narrow,
+        color: invoiceAccent,
+      ),
+      _button(
+        'Delete',
+        Icons.delete_outline_rounded,
+        _currentId == null || _loading || _saving ? null : _deleteRecord,
+        compact: narrow,
+        color: const Color(0xFFB33D3D),
+      ),
+      if (!narrow) const Spacer(),
+      _button(
+        'Preview',
+        Icons.preview_outlined,
+        _printPreview,
+        compact: narrow,
+      ),
+      _button('Print', Icons.print_outlined, _printDirect, compact: narrow),
+    ];
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 4 : 20, vertical: 6),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: invoiceBorder)),
+      ),
+      child: Row(
+        children: narrow
+            ? [for (final action in actions) Expanded(child: action)]
+            : actions,
+      ),
+    );
+  }
 
-  Widget _navBtn(IconData icon, String tooltip, VoidCallback? onTap) => Tooltip(
-        message: tooltip,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Column(
+  Widget _button(
+    String name,
+    IconData icon,
+    VoidCallback? action, {
+    required bool compact,
+    Color color = invoiceInk,
+  }) {
+    return TextButton(
+      onPressed: action,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 3 : 12,
+          vertical: 4,
+        ),
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+      child: compact
+          ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 20),
-                Text(tooltip, style: TextStyle(color: onTap == null ? Colors.white30 : Colors.white70, fontSize: 9)),
+                Icon(icon, size: 19),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(name, style: const TextStyle(fontSize: 12)),
+                ),
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [Icon(icon, size: 19), Text(name)],
+            ),
+    );
+  }
+
+  Widget _section(String title, IconData icon, Color color, Widget body) =>
+      Container(
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 14 : 18,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: invoiceBorder),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x050F243D),
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            Row(
+              spacing: 10,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: color, size: 20),
+                ),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: invoiceInk,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.35,
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
-        ),
-      );
-
-  // ── helpers ──────────────────────────────────────────────────────────────
-  Widget _sectionLabel(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-      );
-
-  // fixed-width label+field — no Expanded anywhere
-  Widget _lf(String label, TextEditingController ctrl, double w,
-      {bool required = false, int maxLines = 1, TextInputType? keyboardType}) =>
-      SizedBox(
-        width: w,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF444444))),
-            const SizedBox(height: 2),
-            TextFormField(
-              controller: ctrl,
-              maxLines: maxLines,
-              keyboardType: keyboardType,
-              style: const TextStyle(fontSize: 12),
-              decoration: const InputDecoration(
-                filled: true, fillColor: Colors.white,
-                border: OutlineInputBorder(), isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              ),
-              validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null : null,
-            ),
+            body,
           ],
         ),
       );
 
-  Widget _df(String label, DateTime? value, bool isInvDt, double w) => SizedBox(
-        width: w,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+  Widget _details() => _section(
+    'Invoice details',
+    Icons.receipt_long_outlined,
+    const Color(0xFF4764C6),
+    LayoutBuilder(
+      builder: (_, box) {
+        final cols = box.maxWidth >= 880
+            ? 5
+            : box.maxWidth >= 560
+            ? 3
+            : box.maxWidth >= 300
+            ? 2
+            : 1;
+        return InvoiceGrid(cols, [
+          (1, _field('Invoice no.', _invNo, required: true)),
+          (1, _field('Reverse charge', _revCgC, type: TextInputType.number)),
+          (1, _field('State', _state, history: InvoiceHistoryField.state)),
+          (1, _field('Transport mode', _traMd, history: InvoiceHistoryField.transport)),
+          (1, _date('Date of supply', _dtSup, false)),
+          (1, _date('Invoice date', _invDt, true)),
+          (1, _field('State code', _staCd, history: InvoiceHistoryField.stateCode)),
+          (1, _field('Vehicle number', _vehNo, history: InvoiceHistoryField.vehicle)),
+          (cols == 5 || cols == 2 ? 2 : 1, _field('Place of supply', _plSup, history: InvoiceHistoryField.place)),
+        ]);
+      },
+    ),
+  );
+
+  Widget _date(String label, DateTime? date, bool invoice) => InvoiceField(
+    label,
+    InkWell(
+      onTap: () => _pickDate(invoice),
+      borderRadius: BorderRadius.circular(9),
+      child: InputDecorator(
+        decoration: const InputDecoration(),
+        child: Row(
           children: [
-            Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF444444))),
-            const SizedBox(height: 2),
-            InkWell(
-              onTap: () => _pickDate(isInvDt),
-              child: Container(
-                width: w,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: Colors.grey.shade400),
-                  borderRadius: BorderRadius.circular(4),
-                ),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
                 child: Text(
-                  value != null ? DateFormat('dd-MM-yyyy').format(value) : '',
-                  style: const TextStyle(fontSize: 12),
+                  date == null ? '' : DateFormat('dd-MM-yyyy').format(date),
+                  style: invoiceInput,
                 ),
               ),
             ),
+            const Icon(
+              Icons.calendar_today_outlined,
+              size: 16,
+              color: invoiceMuted,
+            ),
           ],
         ),
-      );
+      ),
+    ),
+  );
 
-  Widget _textArea(TextEditingController ctrl, int lines, double w) => SizedBox(
-        width: w,
-        child: TextField(
-          controller: ctrl,
-          maxLines: lines,
-          decoration: const InputDecoration(
-            filled: true, fillColor: Colors.white,
-            border: OutlineInputBorder(), isDense: true,
-            contentPadding: EdgeInsets.all(8),
+  Widget _field(
+    String label,
+    TextEditingController controller, {
+    int lines = 1,
+    bool required = false,
+    TextInputType? type,
+    InvoiceHistoryField? history,
+  }) {
+    String? validate(String? value) =>
+        value == null || value.trim().isEmpty ? 'Required' : null;
+    return InvoiceField(
+      label,
+      history != null && _currentId == null
+          ? InvoiceAutocomplete(
+              key: ValueKey(history),
+              field: history,
+              controller: controller,
+              validator: required ? validate : null,
+              onReceiverSelected: _fillReceiver,
+            )
+          : TextFormField(
+              controller: controller,
+              maxLines: lines,
+              keyboardType: type,
+              style: invoiceInput,
+              validator: required ? validate : null,
+            ),
+    );
+  }
+
+  void _fillReceiver(ReceiverDetails details) {
+    _rAdd.text = details.address;
+    _rGst.text = details.gst;
+    _rPh.text = details.phone;
+    _rStat.text = details.state;
+    _rSCd.text = details.code;
+  }
+
+  Widget _party(
+    String title,
+    IconData icon,
+    Color color,
+    TextEditingController name,
+    TextEditingController address,
+    TextEditingController gst,
+    TextEditingController phone,
+    TextEditingController state,
+    TextEditingController code,
+  ) => _section(
+    title,
+    icon,
+    color,
+    LayoutBuilder(
+      builder: (_, box) {
+        final cols = box.maxWidth >= 400 ? 2 : 1;
+        return InvoiceGrid(cols, [
+          (cols, _field('Name', name, required: true, history: name == _rName ? InvoiceHistoryField.receiver : null)),
+          (cols, _field('Address', address, lines: 2)),
+          (1, _field('GSTIN', gst)),
+          (1, _field('Phone', phone, type: TextInputType.phone)),
+          (1, _field('State', state)),
+          (1, _field('State code', code)),
+        ]);
+      },
+    ),
+  );
+
+  Widget _items() => _section(
+    'Products & services',
+    Icons.inventory_2_outlined,
+    invoiceAccent,
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ..._lines.asMap().entries.map(
+          (e) => LineItemRow(
+            key: ValueKey((_currentId, e.key)),
+            line: e.value,
+            index: e.key,
+            onChanged: (updated) => setState(() => _lines[e.key] = updated),
+            onRemove: _lines.length > 1
+                ? () => setState(() {
+                    _lines.removeAt(e.key);
+                    for (int i = 0; i < _lines.length; i++) {
+                      _lines[i] = _lines[i].copyWith(slNo: i + 1);
+                    }
+                  })
+                : null,
           ),
         ),
-      );
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () =>
+                setState(() => _lines.add(_emptyLine(_lines.length + 1))),
+            icon: const Icon(Icons.add, size: 19),
+            label: const Text('Add Item'),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _notes() => _section(
+    'Payment details',
+    Icons.account_balance_outlined,
+    const Color(0xFF4764C6),
+    Column(
+      spacing: 14,
+      children: [
+        InvoiceField(
+          'Bank details',
+          TextField(controller: _bDet, maxLines: 5, style: invoiceInput),
+        ),
+        InvoiceField(
+          'Terms and conditions',
+          TextField(controller: _termc, maxLines: 5, style: invoiceInput),
+        ),
+      ],
+    ),
+  );
+
+  Widget _totals() => _section(
+    'Invoice summary',
+    Icons.account_balance_wallet_outlined,
+    const Color(0xFF0B877F),
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        _total('Total amount before tax', _amtBt),
+        _total('Add CGST', _totalCgst),
+        _total('Add SGST', _totalSgst),
+        _total('Add IGST', _totalIgst),
+        _total('Add CESS', _totalCess),
+        _total('Tax amount (GST)', _taxGst),
+        const Divider(height: 1, color: invoiceBorder),
+        _total('Total amount after tax', _grandTotal, highlight: true),
+        _total('GST payable on reverse charge', _gstRv),
+        const Divider(height: 1, color: invoiceBorder),
+        const Text('Total invoice amount in words', style: invoiceLabel),
+        Text(AmountWords.convert(_grandTotal), style: invoiceInput),
+      ],
+    ),
+  );
+
+  Widget _total(String name, double value, {bool highlight = false}) => Row(
+    spacing: 10,
+    children: [
+      Expanded(
+        flex: 3,
+        child: Text(
+          name,
+          style: highlight
+              ? invoiceLabel
+              : invoiceInput.copyWith(color: invoiceMuted),
+        ),
+      ),
+      Expanded(
+        flex: 2,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            '₹${value.toStringAsFixed(2)}',
+            style: highlight
+                ? invoiceLabel.copyWith(color: invoiceAccent, fontSize: 18)
+                : invoiceInput,
+          ),
+        ),
+      ),
+    ],
+  );
 
   @override
   void dispose() {
