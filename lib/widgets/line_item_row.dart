@@ -22,6 +22,7 @@ class LineItemRow extends StatefulWidget {
 
 class _LineItemRowState extends State<LineItemRow> {
   late final TextEditingController _prod, _hsn, _uom, _qty, _rate, _dis, _cgstR, _sgstR, _igstR, _cessR;
+  late final List<FocusNode> _nodes;
 
   @override
   void initState() {
@@ -29,7 +30,7 @@ class _LineItemRowState extends State<LineItemRow> {
     final l = widget.line;
     _prod  = TextEditingController(text: l.prod);
     _hsn   = TextEditingController(text: l.hsn);
-    _uom   = TextEditingController(text: l.uom);
+    _uom   = TextEditingController(text: l.uom.isNotEmpty ? l.uom : 'NOS');
     _qty   = TextEditingController(text: l.qty   == 0 ? '' : l.qty.toStringAsFixed(0));
     _rate  = TextEditingController(text: l.rate  == 0 ? '' : l.rate.toStringAsFixed(2));
     _dis   = TextEditingController(text: l.dis   == 0 ? '' : l.dis.toStringAsFixed(2));
@@ -37,6 +38,8 @@ class _LineItemRowState extends State<LineItemRow> {
     _sgstR = TextEditingController(text: l.sgstR.toStringAsFixed(2));
     _igstR = TextEditingController(text: l.igstR.toStringAsFixed(2));
     _cessR = TextEditingController(text: l.cessR.toStringAsFixed(2));
+    // 10 focus nodes: prod, hsn, uom, qty, rate, dis, cgstR, sgstR, igstR, cessR
+    _nodes = List.generate(10, (_) => FocusNode());
 
     for (final c in [_qty, _rate, _dis, _cgstR, _sgstR, _igstR, _cessR]) {
       c.addListener(_recalc);
@@ -77,15 +80,19 @@ class _LineItemRowState extends State<LineItemRow> {
 
   Widget _input(
     String label,
-    TextEditingController controller, {
+    TextEditingController controller,
+    int nodeIndex, {
     bool numeric = false,
   }) => InvoiceField(
     label,
     TextField(
       controller: controller,
+      focusNode: _nodes[nodeIndex],
       keyboardType: numeric
           ? const TextInputType.numberWithOptions(decimal: true)
           : null,
+      textInputAction: TextInputAction.next,
+      onSubmitted: (_) => _nodes[(nodeIndex + 1) % _nodes.length].requestFocus(),
       style: invoiceInput,
     ),
   );
@@ -154,21 +161,21 @@ class _LineItemRowState extends State<LineItemRow> {
                 ? 5
                 : 2;
             return InvoiceGrid(columns, [
-              (columns == 2 ? 2 : 3, _input('Product / service', _prod)),
-              (1, _input('HSN ACS', _hsn)),
-              (1, _input('UOM', _uom)),
-              (1, _input('Quantity', _qty, numeric: true)),
-              (1, _input('Rate', _rate, numeric: true)),
+              (columns == 2 ? 2 : 3, _input('Product / service', _prod, 0)),
+              (1, _input('HSN ACS', _hsn, 1)),
+              (1, _input('UOM', _uom, 2)),
+              (1, _input('Quantity', _qty, 3, numeric: true)),
+              (1, _input('Rate', _rate, 4, numeric: true)),
               (1, _amount('Amount', line.amt)),
-              (1, _input('Less discount', _dis, numeric: true)),
+              (1, _input('Less discount', _dis, 5, numeric: true)),
               (columns == 2 ? 2 : 1, _amount('Taxable value', line.amt)),
-              (1, _input('CGST rate', _cgstR, numeric: true)),
+              (1, _input('CGST rate', _cgstR, 6, numeric: true)),
               (1, _amount('CGST amount', line.cgstA)),
-              (1, _input('SGST rate', _sgstR, numeric: true)),
+              (1, _input('SGST rate', _sgstR, 7, numeric: true)),
               (1, _amount('SGST amount', line.sgstA)),
-              (1, _input('IGST rate', _igstR, numeric: true)),
+              (1, _input('IGST rate', _igstR, 8, numeric: true)),
               (1, _amount('IGST amount', line.igstA)),
-              (1, _input('CESS rate', _cessR, numeric: true)),
+              (1, _input('CESS rate', _cessR, 9, numeric: true)),
               (1, _amount('CESS amount', line.cessA)),
               (2, _amount('Total', line.total, total: true)),
             ]);
@@ -184,6 +191,7 @@ class _LineItemRowState extends State<LineItemRow> {
     for (final c in [_prod, _hsn, _uom, _qty, _rate, _dis, _cgstR, _sgstR, _igstR, _cessR]) {
       c.dispose();
     }
+    for (final n in _nodes) n.dispose();
     super.dispose();
   }
 }

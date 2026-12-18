@@ -800,6 +800,8 @@ class _InvoiceFormState extends State<InvoiceForm> {
               controller: controller,
               maxLines: lines,
               keyboardType: type,
+              textInputAction: lines == 1 ? TextInputAction.next : TextInputAction.newline,
+              onFieldSubmitted: lines == 1 ? (_) => FocusScope.of(context).nextFocus() : null,
               style: invoiceInput,
               validator: required ? validate : null,
             ),
