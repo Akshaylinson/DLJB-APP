@@ -321,7 +321,14 @@ class _ClassicForm {
     _width,
   ];
 
-  void _cell(int i, String text, double y, double height, {double size = 14}) {
+  void _cell(
+    int i,
+    String text,
+    double y,
+    double height, {
+    double size = 14,
+    pw.Alignment align = _center,
+  }) {
     const padding = 4.0;
     label(
       text,
@@ -330,7 +337,7 @@ class _ClassicForm {
       _edges[i + 1] - _edges[i] - 2 * padding,
       height,
       size: size,
-      align: _center,
+      align: align,
     );
   }
 
@@ -393,7 +400,13 @@ class _ClassicForm {
         _money(l.total),
       ];
       for (var i = 0; i < values.length; i++) {
-        _cell(i, values[i], y, 19);
+        _cell(
+          i,
+          values[i],
+          y,
+          19,
+          align: i == 1 ? pw.Alignment.centerLeft : _center,
+        );
       }
       y += 19.5;
     }

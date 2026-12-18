@@ -105,7 +105,7 @@ class AppDatabase {
 
   static Future<List<int>> getAllHdrIds() async {
     final d = await db;
-    final rows = await d.query('sales_hdr', columns: ['id'], orderBy: 'id DESC');
+    final rows = await d.query('sales_hdr', columns: ['id'], orderBy: 'id ASC');
     return rows.map((r) => r['id'] as int).toList();
   }
 

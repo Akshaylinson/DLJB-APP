@@ -59,7 +59,10 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   // navigation state
   List<int> _allIds = [];
+  // An unsaved invoice sits just after the latest saved record.
   int _currentIndex = 0;
+  int? get _currentId =>
+      _currentIndex < _allIds.length ? _allIds[_currentIndex] : null;
 
   @override
   void initState() {
@@ -73,11 +76,12 @@ class _InvoiceFormState extends State<InvoiceForm> {
       final strings = await AppDatabase.getDefaultStrings();
       _allIds = await AppDatabase.getAllHdrIds();
 
-      if (widget.hdrId != null) {
-        _currentIndex = _allIds.indexOf(widget.hdrId!);
-        if (_currentIndex < 0) _currentIndex = 0;
-        await _loadRecord(widget.hdrId!);
+      final initialId = widget.hdrId;
+      if (initialId != null && _allIds.contains(initialId)) {
+        _currentIndex = _allIds.indexOf(initialId);
+        await _loadRecord(initialId);
       } else {
+        _currentIndex = _allIds.length;
         _bDet.text   = strings[SettingsDb.keyBankDet] ?? '';
         _termc.text  = strings[SettingsDb.keyTermsc]  ?? '';
         _sName.text  = strings[SettingsDb.keyCoName]  ?? '';
@@ -145,54 +149,22 @@ class _InvoiceFormState extends State<InvoiceForm> {
   double get _gstRv     => double.tryParse(_revCgC.text) ?? 0;
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || _saving || !_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
-    final hdr = SalesHdr(
-      id: widget.hdrId,
-      invNo: _invNo.text.trim(),
-      invDt: _invDt,
-      revCg: double.tryParse(_revCgC.text) ?? 0,
-      state: _state.text.trim(),
-      staCd: _staCd.text.trim(),
-      traMd: _traMd.text.trim(),
-      vehNo: _vehNo.text.trim(),
-      dtSup: _dtSup,
-      plSup: _plSup.text.trim(),
-      rName: _rName.text.trim(),
-      rAdd:  _rAdd.text.trim(),
-      rGst:  _rGst.text.trim(),
-      rPh:   _rPh.text.trim(),
-      rStat: _rStat.text.trim(),
-      rSCd:  _rSCd.text.trim(),
-      sName: _sName.text.trim(),
-      sAdd:  _sAdd.text.trim(),
-      sGst:  _sGst.text.trim(),
-      sPh:   _sPh.text.trim(),
-      sStat: _sStat.text.trim(),
-      ssCd:  _ssCd.text.trim(),
-      wAmt:  AmountWords.convert(_grandTotal),
-      bDet:  _bDet.text.trim(),
-      termc: _termc.text.trim(),
-      amtBt: _amtBt,
-      cgst:  _totalCgst,
-      sgst:  _totalSgst,
-      igst:  _totalIgst,
-      txgst: _taxGst,
-      taxAt: _grandTotal,
-      gstRv: _gstRv,
-      cess:  _totalCess,
-    );
-    int hdrId;
-    if (widget.hdrId == null) {
-      hdrId = await AppDatabase.insertHdr(hdr);
-      _allIds.insert(0, hdrId);
-      _currentIndex = 0;
-    } else {
-      await AppDatabase.updateHdr(hdr);
-      hdrId = widget.hdrId!;
+    final hdr = _currentHdr();
+    try {
+      final id = hdr.id;
+      if (id == null) {
+        final newId = await AppDatabase.insertHdr(hdr);
+        _allIds.add(newId);
+        _currentIndex = _allIds.length - 1;
+      } else {
+        await AppDatabase.updateHdr(hdr);
+      }
+      await AppDatabase.replaceLinesForHdr(_currentId!, _lines);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    await AppDatabase.replaceLinesForHdr(hdrId, _lines);
-    setState(() => _saving = false);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Invoice saved'), backgroundColor: Colors.green, duration: Duration(seconds: 1)),
@@ -201,7 +173,10 @@ class _InvoiceFormState extends State<InvoiceForm> {
   }
 
   Future<void> _newRecord() async {
+    if (_loading || _saving) return;
     final strings = await AppDatabase.getDefaultStrings();
+    if (!mounted || _loading || _saving) return;
+    _currentIndex = _allIds.length;
     _clearForm();
     _bDet.text   = strings[SettingsDb.keyBankDet] ?? '';
     _termc.text  = strings[SettingsDb.keyTermsc]  ?? '';
@@ -224,10 +199,10 @@ class _InvoiceFormState extends State<InvoiceForm> {
   }
 
   Future<void> _navigate(int newIndex) async {
-    if (newIndex < 0 || newIndex >= _allIds.length) return;
+    if (_loading || _saving || newIndex < 0 || newIndex >= _allIds.length) return;
     setState(() { _loading = true; _currentIndex = newIndex; });
     await _loadRecord(_allIds[newIndex]);
-    setState(() => _loading = false);
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _printPreview() async {
@@ -271,7 +246,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
   }
 
   SalesHdr _currentHdr() => SalesHdr(
-        id: widget.hdrId,
+        id: _currentId,
         invNo: _invNo.text.trim(),
         invDt: _invDt,
         revCg: double.tryParse(_revCgC.text) ?? 0,
@@ -321,7 +296,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
   // ── build ────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final recLabel = _allIds.isEmpty
+    final recLabel = _currentId == null
         ? 'New Record'
         : '${_currentIndex + 1} of ${_allIds.length} records';
 
@@ -403,37 +378,31 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   // ── top fields row ───────────────────────────────────────────────────────
   Widget _buildTopFields(double w) {
-    // container has padding(8) on each side = 16px total, 4 gaps of 8px = 32px
-    final inner = w - 16; // subtract container padding
-    final c = (inner - 32) / 5; // 5 cols, 4 gaps
+    Widget fieldRow(List<Widget> fields) => Row(
+          spacing: 8,
+          children: [for (final field in fields) Expanded(child: field)],
+        );
+
     return Container(
       width: w,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.grey.shade300)),
       child: Column(
         children: [
-          Row(children: [
-            _lf('Invoice No:', _invNo, c, required: true),
-            const SizedBox(width: 8),
-            _lf('Reverse Charge:', _revCgC, c, keyboardType: TextInputType.number),
-            const SizedBox(width: 8),
-            _lf('State:', _state, c),
-            const SizedBox(width: 8),
-            _lf('Transport Mode:', _traMd, c),
-            const SizedBox(width: 8),
-            _df('Date of Supply:', _dtSup, false, c),
+          fieldRow([
+            _lf('Invoice No:', _invNo, double.infinity, required: true),
+            _lf('Reverse Charge:', _revCgC, double.infinity, keyboardType: TextInputType.number),
+            _lf('State:', _state, double.infinity),
+            _lf('Transport Mode:', _traMd, double.infinity),
+            _df('Date of Supply:', _dtSup, false, double.infinity),
           ]),
           const SizedBox(height: 6),
-          Row(children: [
-            _df('Invoice Date:', _invDt, true, c),
-            const SizedBox(width: 8),
-            SizedBox(width: c),
-            const SizedBox(width: 8),
-            _lf('State Code:', _staCd, c),
-            const SizedBox(width: 8),
-            _lf('Vehicle Number:', _vehNo, c),
-            const SizedBox(width: 8),
-            _lf('Place of Supply:', _plSup, c),
+          fieldRow([
+            _df('Invoice Date:', _invDt, true, double.infinity),
+            const SizedBox.shrink(),
+            _lf('State Code:', _staCd, double.infinity),
+            _lf('Vehicle Number:', _vehNo, double.infinity),
+            _lf('Place of Supply:', _plSup, double.infinity),
           ]),
         ],
       ),
@@ -507,7 +476,7 @@ class _InvoiceFormState extends State<InvoiceForm> {
             children: [
               _tableHeader(),
               ..._lines.asMap().entries.map((e) => LineItemRow(
-                    key: ValueKey('ln_${e.key}'),
+                    key: ValueKey((_currentId, e.key)),
                     line: e.value,
                     index: e.key,
                     onChanged: (updated) => setState(() => _lines[e.key] = updated),
