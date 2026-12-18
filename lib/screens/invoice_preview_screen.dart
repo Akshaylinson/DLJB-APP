@@ -1,14 +1,9 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../models/sales_hdr.dart';
 import '../models/sales_ln.dart';
-import '../utils/invoice_pdf.dart';
-import '../utils/invoice_pdf_classic.dart';
-
-enum InvoiceTemplate { classic, modern }
+import '../utils/invoice_template.dart';
 
 class InvoicePreviewScreen extends StatefulWidget {
   final SalesHdr hdr;
@@ -26,13 +21,6 @@ class InvoicePreviewScreen extends StatefulWidget {
 
 class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
   InvoiceTemplate _template = InvoiceTemplate.classic;
-
-  Future<Uint8List> _buildPdf(PdfPageFormat format) async {
-    final doc = _template == InvoiceTemplate.classic
-        ? await InvoicePdfClassic.build(widget.hdr, widget.lines)
-        : await InvoicePdf.build(widget.hdr, widget.lines);
-    return doc.save();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,17 +41,13 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
                 selectedBackgroundColor: const Color(0xFF1A3A6B),
                 textStyle: const TextStyle(fontSize: 12),
               ),
-              segments: const [
-                ButtonSegment(
-                  value: InvoiceTemplate.classic,
-                  label: Text('Classic'),
-                  icon: Icon(Icons.article_outlined, size: 16),
-                ),
-                ButtonSegment(
-                  value: InvoiceTemplate.modern,
-                  label: Text('Modern'),
-                  icon: Icon(Icons.auto_awesome_outlined, size: 16),
-                ),
+              segments: [
+                for (final template in InvoiceTemplate.values)
+                  ButtonSegment(
+                    value: template,
+                    label: Text(template.label),
+                    icon: Icon(template.icon, size: 16),
+                  ),
               ],
               selected: {_template},
               onSelectionChanged: (s) => setState(() => _template = s.first),
@@ -73,7 +57,7 @@ class _InvoicePreviewScreenState extends State<InvoicePreviewScreen> {
       ),
       body: PdfPreview(
         key: ValueKey(_template),
-        build: _buildPdf,
+        build: (_) => _template.buildPdf(widget.hdr, widget.lines),
         initialPageFormat: PdfPageFormat.a4.landscape,
         allowPrinting: false,
         allowSharing: false,

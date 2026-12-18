@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -5,685 +7,480 @@ import '../db/app_database.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
 import '../models/sales_ln.dart';
-import '../utils/amount_words.dart';
-
-const _kB = PdfColors.black;
-const _kG = PdfColors.grey300;
-const _bs = pw.BorderSide(color: _kB, width: 0.8);
-const _bst = pw.BorderSide(color: _kB, width: 1.0);
-
-// Fixed heights for each section so we can compute the table spacer precisely
-const _kHeaderH = 100.0;
-const _kInfoH = 56.0;
-const _kPartyH = 118.0;
-const _kTableHeaderH = 48.0; // top(32) + sub(16)
-const _kTableTotH = 26.0;
-const _kBottomH = 170.0;
-const _kFooterH = 12.0;
-const _kPageH = 595.0; // A4 landscape height minus margins (842 - 28 margins ≈ 814... use 595 = A4 width)
-// A4 landscape: 841.89 x 595.28 pt, minus 28pt vertical margins = 567pt usable
-const _kUsableH = 567.0;
-const _kRowH = 20.0;
+import 'amount_words.dart';
 
 class InvoicePdfClassic {
   static Future<pw.Document> build(SalesHdr hdr, List<SalesLn> lines) async {
-    final strings = await AppDatabase.getDefaultStrings();
-    final companyName = (strings[SettingsDb.keyCoName] ?? '').trim();
-    final companyAdd = (strings[SettingsDb.keyCoAdd] ?? '').trim();
-    final companyPh = (strings[SettingsDb.keyCoPhone] ?? '').trim();
-    final companyGst = (strings[SettingsDb.keyCoGst] ?? '').trim();
-
-    final doc = pw.Document(
-      theme: pw.ThemeData.withFont(
-        base: pw.Font.helvetica(),
-        bold: pw.Font.helveticaBold(),
-      ),
-    );
-
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4.landscape,
-        margin: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        build: (_) => _page(hdr, lines, companyName, companyAdd, companyPh, companyGst),
-      ),
-    );
+    final settings = await AppDatabase.getDefaultStrings();
+    String setting(String key) => settings[key]?.trim() ?? '';
+    final name = setting(SettingsDb.keyCoName).toUpperCase();
+    final company = name.isEmpty || name == 'DLJB INDUSTRIES'
+        ? 'D.L.J.B INDUSTRIES'
+        : name;
+    final contact = [
+      if (setting(SettingsDb.keyCoAdd).isNotEmpty)
+        setting(SettingsDb.keyCoAdd).toUpperCase(),
+      if (setting(SettingsDb.keyCoPhone).isNotEmpty)
+        'Phone : ${setting(SettingsDb.keyCoPhone)}',
+    ].join(', ');
+    final gst = setting(SettingsDb.keyCoGst);
+    final doc = pw.Document();
+    const perPage = 10;
+    final pages = math.max(1, (lines.length / perPage).ceil());
+    for (var page = 0; page < pages; page++) {
+      final form = _ClassicForm()
+        ..header(company, contact, gst)
+        ..details(hdr)
+        ..items(lines.skip(page * perPage).take(perPage));
+      if (page == pages - 1) {
+        form.summary(hdr, lines, company);
+      } else {
+        form.label('Continued on next page', 10, 622, 365, 32, bold: true);
+      }
+      if (pages > 1) {
+        form.label('Page ${page + 1} of $pages', 10, 905, 200, 22, size: 13);
+      }
+      form.label(
+        'E & OE',
+        1150,
+        905,
+        60,
+        22,
+        size: 13,
+        align: pw.Alignment.centerRight,
+      );
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: pw.EdgeInsets.zero,
+          build: (_) => form.build(),
+        ),
+      );
+    }
     return doc;
   }
+}
 
-  static pw.Widget _page(
-    SalesHdr hdr,
-    List<SalesLn> lines,
-    String coName,
-    String coAdd,
-    String coPh,
-    String coGst,
-  ) {
-    // Calculate how much vertical space the table body (spacer) gets
-    final fixedH = _kHeaderH + _kInfoH + _kPartyH + _kTableHeaderH + _kTableTotH + _kBottomH + _kFooterH + 6;
-    final dataH = lines.length * _kRowH;
-    final spacerH = (_kUsableH - fixedH - dataH).clamp(0.0, 300.0);
+// The printed form uses a 1230-unit grid measured from its upper left.
+// Scale the whole form once so adjoining sections share the same rules.
+class _ClassicForm {
+  static const _width = 1230.0;
+  static const _height = 947.0;
+  static const _center = pw.Alignment.center;
+  static const _right = pw.Alignment.centerRight;
+  final _fields = <pw.Widget>[];
+  final _rules = <(double, double, double, double)>[];
+  final _dashes = <(double, double, double)>[];
 
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: [
-        _header(coName, coAdd, coPh, coGst),
-        _infoRows(hdr),
-        _partyRow(hdr),
-        _table(lines, spacerH),
-        _bottom(hdr, lines, coName),
-        pw.SizedBox(height: 3),
-        _footer(),
-      ],
-    );
-  }
-
-  // ── Header ────────────────────────────────────────────────────────────────
-  static pw.Widget _header(String coName, String coAdd, String coPh, String coGst) {
-    final name = coName.isNotEmpty ? coName.toUpperCase() : 'D.L.J.B INDUSTRIES';
-
-    // Company block spans full width so text is truly centered on the page
-    final companyBlock = pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.center,
-      mainAxisAlignment: pw.MainAxisAlignment.center,
-      children: [
-        pw.Text(
-          name,
-          style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
-          textAlign: pw.TextAlign.center,
-        ),
-        if (coAdd.isNotEmpty || coPh.isNotEmpty)
-          pw.Text(
-            [if (coAdd.isNotEmpty) coAdd, if (coPh.isNotEmpty) 'Phone : $coPh'].join(', '),
-            style: const pw.TextStyle(fontSize: 9),
-            textAlign: pw.TextAlign.center,
-          ),
-        if (coGst.isNotEmpty)
-          pw.Text(
-            'GSTIN : $coGst',
-            style: const pw.TextStyle(fontSize: 9),
-            textAlign: pw.TextAlign.center,
-          ),
-        pw.SizedBox(height: 2),
-        pw.Text(
-          'INVOICE',
-          style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
-          textAlign: pw.TextAlign.center,
-        ),
-      ],
-    );
-
-    // Three equal-height bordered rows, stacked on the right
-    final copyBoxes = pw.Container(
-      width: 210,
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          _copyRow('Original For Receipent'),
-          _copyRow('Duplicate for Supplier/Transporter'),
-          _copyRow('Triplicate for Supplier'),
-        ],
-      ),
-    );
-
-    // Use a Stack so the company block centers over the FULL page width
-    // while the copy boxes sit in the top-right corner
-    return pw.SizedBox(
-      height: _kHeaderH,
-      child: pw.Stack(
-        children: [
-          // Full-width centered company info
-          pw.Positioned.fill(
-            child: pw.Center(child: companyBlock),
-          ),
-          // Copy boxes pinned to top-right
-          pw.Positioned(
-            top: 0,
-            right: 0,
-            child: copyBoxes,
-          ),
-        ],
-      ),
-    );
-  }
-
-  static pw.Widget _copyRow(String label) => pw.Container(
-        height: 28,
-        width: 210,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8),
-        alignment: pw.Alignment.centerLeft,
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-        child: pw.Text(label, style: const pw.TextStyle(fontSize: 8.5)),
-      );
-
-  // ── Info rows ─────────────────────────────────────────────────────────────
-  static pw.Widget _infoRows(SalesHdr hdr) {
-    final invDt = hdr.invDt != null ? _fd(hdr.invDt!) : '';
-    final dtSup = hdr.dtSup != null ? _fd(hdr.dtSup!) : '';
-
-    return pw.SizedBox(
-      height: _kInfoH,
-      child: pw.Container(
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-        child: pw.Column(
-          children: [
-            pw.Expanded(
-              child: pw.Row(
-                children: [
-                  _infoCell('Reverse Charge', hdr.revCg == 1 ? 'Yes' : 'No', flex: 2),
-                  _infoDivider(),
-                  _infoCell('Invoice No.', hdr.invNo.isNotEmpty ? hdr.invNo : '01', flex: 2),
-                  _infoDivider(),
-                  _infoCell('Transportation Mode', hdr.traMd, flex: 3),
-                  _infoDivider(),
-                  _infoCell('Vehicle Number', hdr.vehNo, flex: 3),
-                ],
-              ),
-            ),
-            pw.Container(height: 0.8, color: _kB),
-            pw.Expanded(
-              child: pw.Row(
-                children: [
-                  _infoCell('Invoice Date', invDt, flex: 2),
-                  _infoDivider(),
-                  _infoCell('State', hdr.state, flex: 2),
-                  _infoDivider(),
-                  _stateCodeCell('State Code :', hdr.staCd, flex: 2),
-                  _infoDivider(),
-                  _infoCell('Date of Supply', dtSup, flex: 2),
-                  _infoDivider(),
-                  _infoCell('Place of Supply', hdr.plSup, flex: 3),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static pw.Widget _infoDivider() => pw.Container(width: 0.8, color: _kB);
-
-  static pw.Widget _infoCell(String label, String value, {int flex = 1}) => pw.Expanded(
-        flex: flex,
-        child: pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 8),
-          child: pw.Row(
+  pw.Widget build() => pw.Center(
+    child: pw.FittedBox(
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 25),
+        child: pw.SizedBox(
+          width: _width,
+          height: _height,
+          child: pw.Stack(
+            overflow: pw.Overflow.visible,
             children: [
-              pw.Text('$label : ', style: const pw.TextStyle(fontSize: 8.0)),
-              pw.Expanded(child: pw.Text(value, style: const pw.TextStyle(fontSize: 8.0))),
+              pw.CustomPaint(
+                size: const PdfPoint(_width, _height),
+                painter: (canvas, size) {
+                  canvas.setLineWidth(1);
+                  for (final (x, y, endX, endY) in _rules) {
+                    canvas.drawLine(x, size.y - y, endX, size.y - endY);
+                  }
+                  canvas.strokePath();
+                  canvas
+                    ..setLineWidth(0.9)
+                    ..setLineDashPattern([5, 3]);
+                  for (final (x, y, endX) in _dashes) {
+                    canvas.drawLine(x, size.y - y, endX, size.y - y);
+                  }
+                  canvas.strokePath();
+                },
+              ),
+              ..._fields,
             ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
-  static pw.Widget _stateCodeCell(String label, String value, {int flex = 1}) => pw.Expanded(
-        flex: flex,
-        child: pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          child: pw.Container(
-            height: 20,
-            padding: const pw.EdgeInsets.symmetric(horizontal: 6),
-            decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-            child: pw.Row(
-              mainAxisSize: pw.MainAxisSize.min,
-              children: [
-                pw.Text(label, style: const pw.TextStyle(fontSize: 8.0)),
-                pw.SizedBox(width: 2),
-                pw.Text(value, style: const pw.TextStyle(fontSize: 8.0)),
-              ],
-            ),
-          ),
-        ),
-      );
+  void _horizontal(double y, [double start = 0, double end = _width]) =>
+      _rules.add((start, y, end, y));
 
-  // ── Party row ─────────────────────────────────────────────────────────────
-  static pw.Widget _partyRow(SalesHdr hdr) => pw.SizedBox(
-        height: _kPartyH,
-        child: pw.Container(
-          decoration: pw.BoxDecoration(border: pw.Border(left: _bst, right: _bst, bottom: _bst)),
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              pw.Expanded(
-                child: _partyBlock(
-                  'Details of Receiver (Billed to)',
-                  hdr.rName,
-                  hdr.rAdd,
-                  hdr.rPh,
-                  hdr.rGst,
-                  hdr.rStat,
-                  hdr.rSCd,
-                  rightBorder: true,
-                ),
-              ),
-              pw.Expanded(
-                child: _partyBlock(
-                  'Details of Consignee (Shipped to)',
-                  hdr.sName,
-                  hdr.sAdd,
-                  hdr.sPh,
-                  hdr.sGst,
-                  hdr.sStat,
-                  hdr.ssCd,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+  void _vertical(double x, double top, double bottom) =>
+      _rules.add((x, top, x, bottom));
 
-  static pw.Widget _partyBlock(
-    String title,
-    String name,
-    String addr,
-    String phone,
-    String gstin,
-    String state,
-    String stateCode, {
-    bool rightBorder = false,
-  }) =>
-      pw.Container(
-        decoration: pw.BoxDecoration(
-          border: pw.Border(right: rightBorder ? _bs : pw.BorderSide.none),
-        ),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Container(
-              width: double.infinity,
-              color: _kG,
-              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: pw.Text(
-                title,
-                style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
-                textAlign: pw.TextAlign.center,
-              ),
-            ),
-            pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  _dashedField('Name', name),
-                  _dashedField('Address', addr, lines: 2),
-                  pw.Row(
-                    children: [
-                      pw.Expanded(child: _dashedField('Phone', phone)),
-                      pw.SizedBox(width: 10),
-                      pw.Expanded(child: _dashedField('GSTIN', gstin)),
-                    ],
-                  ),
-                  pw.Row(
-                    children: [
-                      pw.Expanded(child: _dashedField('State', state)),
-                      pw.SizedBox(width: 10),
-                      pw.Expanded(child: _stateCodeMini(stateCode)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-
-  static pw.Widget _stateCodeMini(String value) => pw.Container(
-        height: 22,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-        child: pw.Row(
-          children: [
-            pw.Text('State Code : ', style: const pw.TextStyle(fontSize: 8.0)),
-            pw.Expanded(child: pw.Text(value, style: const pw.TextStyle(fontSize: 8.0))),
-          ],
-        ),
-      );
-
-  static pw.Widget _dashedField(String label, String value, {int lines = 1}) {
-    const dash = '- ';
-    final dashes = dash * 35;
-    return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 3),
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: [
-          pw.SizedBox(
-            width: 52,
-            child: pw.Text('$label :', style: const pw.TextStyle(fontSize: 8.0)),
-          ),
-          pw.Expanded(
-            child: pw.Stack(
-              children: [
-                pw.Text(
-                  dashes * lines,
-                  style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey500),
-                  maxLines: lines,
-                ),
-                pw.Text(value, style: const pw.TextStyle(fontSize: 8.0)),
-              ],
-            ),
-          ),
-        ],
+  void label(
+    String value,
+    double x,
+    double y,
+    double width,
+    double height, {
+    double size = 16,
+    bool bold = false,
+    bool wrap = false,
+    pw.Alignment align = pw.Alignment.centerLeft,
+  }) {
+    if (value.isEmpty) return;
+    final text = pw.Text(
+      value,
+      textAlign: align == _center ? pw.TextAlign.center : pw.TextAlign.left,
+      style: pw.TextStyle(
+        fontSize: size,
+        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
       ),
     );
-  }
-
-  // ── Table ─────────────────────────────────────────────────────────────────
-  static pw.Widget _table(List<SalesLn> lines, double spacerH) {
-    const slW = 24.0;
-    const prW = 108.0;
-    const hsnW = 44.0;
-    const uomW = 34.0;
-    const qtyW = 34.0;
-    const rateW = 44.0;
-    const amtW = 48.0;
-    const disW = 36.0;
-    const taxValW = 48.0;
-    const rateSubW = 32.0;
-    const amtSubW = 40.0;
-    const totalW = 50.0;
-
-    final basicW = slW + prW + hsnW + uomW + qtyW + rateW + amtW + disW + taxValW;
-    final groupW = rateSubW + amtSubW;
-
-    pw.Widget hCell(String text, double width, {double height = 16, bool tall = false}) =>
-        pw.Container(
+    _fields.add(
+      pw.Positioned(
+        left: x,
+        top: y,
+        child: pw.SizedBox(
           width: width,
           height: height,
-          alignment: pw.Alignment.center,
-          padding: const pw.EdgeInsets.symmetric(horizontal: 2),
-          decoration: pw.BoxDecoration(
-            border: pw.Border(
-              right: const pw.BorderSide(color: _kB, width: 0.8),
-              bottom: const pw.BorderSide(color: _kB, width: 0.8),
-            ),
-          ),
-          child: pw.Text(
-            text,
-            style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold),
-            textAlign: pw.TextAlign.center,
-          ),
-        );
-
-    final headerTop = pw.Row(
-      children: [
-        hCell('Sl\nNo.', slW, height: 32),
-        hCell('Name of Product / Service', prW, height: 32),
-        hCell('HSN\nACS', hsnW, height: 32),
-        hCell('UOM', uomW, height: 32),
-        hCell('Qty.', qtyW, height: 32),
-        hCell('Rate', rateW, height: 32),
-        hCell('Amount', amtW, height: 32),
-        hCell('Less\nDisc.', disW, height: 32),
-        hCell('Taxable\nValue', taxValW, height: 32),
-        hCell('CGST', groupW, height: 16),
-        hCell('SGST', groupW, height: 16),
-        hCell('IGST', groupW, height: 16),
-        hCell('CESS', groupW, height: 16),
-        hCell('Total', totalW, height: 32),
-      ],
-    );
-
-    final headerSub = pw.Row(
-      children: [
-        pw.SizedBox(width: basicW),
-        hCell('Rate %', rateSubW),
-        hCell('Amount', amtSubW),
-        hCell('Rate %', rateSubW),
-        hCell('Amount', amtSubW),
-        hCell('Rate %', rateSubW),
-        hCell('Amount', amtSubW),
-        hCell('Rate %', rateSubW),
-        hCell('Amount', amtSubW),
-        pw.Container(
-          width: totalW,
-          height: 16,
-          decoration: const pw.BoxDecoration(
-            border: pw.Border(bottom: pw.BorderSide(color: _kB, width: 0.8)),
+          child: pw.FittedBox(
+            fit: pw.BoxFit.scaleDown,
+            alignment: align,
+            child: wrap ? pw.SizedBox(width: width, child: text) : text,
           ),
         ),
-      ],
+      ),
     );
+  }
 
-    final dataRows = <pw.Widget>[];
-    for (int i = 0; i < lines.length; i++) {
-      final l = lines[i];
-      final vals = [
-        '${l.slNo}', l.prod, l.hsn, l.uom,
-        l.qty.toStringAsFixed(0), _n(l.rate), _n(l.amt), _n(l.dis), _n(l.amt),
-        _n(l.cgstR), _n(l.cgstA),
-        _n(l.sgstR), _n(l.sgstA),
-        _n(l.igstR), _n(l.igstA),
-        _n(l.cessR), _n(l.cessA),
-        _n(l.total),
-      ];
-      final widths = [
-        slW, prW, hsnW, uomW, qtyW, rateW, amtW, disW, taxValW,
-        rateSubW, amtSubW, rateSubW, amtSubW, rateSubW, amtSubW, rateSubW, amtSubW,
-        totalW,
-      ];
+  void header(String company, String contact, String gst) {
+    label(company, 350, 7, 600, 54, size: 44, bold: true, align: _center);
+    label(contact, 355, 60, 585, 20, size: 17, bold: true, align: _center);
+    if (gst.isNotEmpty) {
+      label(
+        'GSTIN : $gst',
+        355,
+        79,
+        585,
+        19,
+        size: 17,
+        bold: true,
+        align: _center,
+      );
+    }
+    label('INVOICE', 350, 100, 585, 51, size: 44, bold: true, align: _center);
 
-      dataRows.add(pw.Row(
-        children: [
-          for (int c = 0; c < widths.length; c++)
-            pw.Container(
-              width: widths[c],
-              height: _kRowH,
-              alignment: c == 1
-                  ? pw.Alignment.centerLeft
-                  : (c == 0 ? pw.Alignment.center : pw.Alignment.centerRight),
-              padding: const pw.EdgeInsets.symmetric(horizontal: 2),
-              decoration: pw.BoxDecoration(
-                border: pw.Border(
-                  right: pw.BorderSide(color: _kB, width: 0.6),
-                  bottom: pw.BorderSide(color: _kB, width: 0.4),
-                ),
-              ),
-              child: pw.Text(vals[c], style: const pw.TextStyle(fontSize: 7.0), maxLines: 1),
-            ),
-        ],
-      ));
+    for (final x in [945.0, 981.0, _width]) {
+      _vertical(x, 66, 153);
+    }
+    const copies = [
+      'Original For Receipent',
+      'Duplicate for Supplier/Transporter',
+      'Triplicate for Supplier',
+    ];
+    for (var i = 0; i < copies.length; i++) {
+      final top = 66.0 + 29 * i;
+      _horizontal(top, 945);
+      label(copies[i], 986, top, 240, 29);
+    }
+    _vertical(0, 153, 927);
+    _vertical(_width, 153, 927);
+    for (final y in [
+      153.0,
+      210.0,
+      234.0,
+      372.0,
+      417.0,
+      621.0,
+      654.0,
+      904.0,
+      927.0,
+    ]) {
+      _horizontal(y);
+    }
+  }
+
+  void _code(double x, double y, String code) {
+    _horizontal(y, x, x + 150);
+    _horizontal(y + 29, x, x + 150);
+    _vertical(x, y, y + 29);
+    _vertical(x + 150, y, y + 29);
+    label('State Code : $code', x + 5, y, 140, 29);
+  }
+
+  void details(SalesHdr h) {
+    String date(DateTime? d) => d == null
+        ? ''
+        : "${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}";
+    label('Reverse Charge : ${h.revCg == 1 ? "Yes" : ""}', 10, 154, 200, 24);
+    label(
+      'Invoice No. :${h.invNo.isEmpty ? "01" : h.invNo}',
+      220,
+      154,
+      390,
+      24,
+    );
+    label('Transportation Mode : ${h.traMd}', 620, 154, 315, 24);
+    label('Vehicle Number : ${h.vehNo}', 945, 154, 278, 24);
+    label('Invoice Date', 10, 178, 110, 25);
+    label(':  ${date(h.invDt)}', 125, 178, 125, 25);
+    label('State : ${h.state}', 258, 178, 185, 25);
+    _code(447, 178, h.staCd);
+    label('Date of Supply', 620, 178, 140, 25);
+    label(':  ${date(h.dtSup)}', 764, 178, 172, 25);
+    label('Place of Supply : ${h.plSup}', 945, 178, 278, 25);
+
+    _vertical(686, 210, 372);
+    _party(
+      0,
+      686,
+      'Details of Receiver (Billed to)',
+      h.rName,
+      h.rAdd,
+      h.rPh,
+      h.rGst,
+      h.rStat,
+      h.rSCd,
+    );
+    _party(
+      686,
+      _width,
+      'Details of Consignee (Shipped to)',
+      h.sName,
+      h.sAdd,
+      h.sPh,
+      h.sGst,
+      h.sStat,
+      h.ssCd,
+    );
+  }
+
+  void _party(
+    double left,
+    double right,
+    String title,
+    String name,
+    String address,
+    String phone,
+    String gst,
+    String state,
+    String code,
+  ) {
+    label(title, left, 210, right - left, 24, bold: true, align: _center);
+    final start = left + 98;
+    final end = right - 6;
+    final mid = (left + right) / 2 - 10;
+    void field(String key, String value, double y, double limit) {
+      label(key, left + 10, y, 67, 21);
+      label(':', left + 79, y, 10, 21);
+      label(value, start, y, limit - start, 21);
+      _dashes.add((start, y + 20, limit));
     }
 
-    final totalTableW = basicW + groupW * 4 + totalW;
-    final grandTotal = lines.fold(0.0, (s, l) => s + l.total);
-
-    final totRow = pw.Container(
-      width: totalTableW,
-      decoration: const pw.BoxDecoration(
-        border: pw.Border(top: pw.BorderSide(color: _kB, width: 0.8)),
-      ),
-      child: pw.Row(
-        children: [
-          pw.Container(
-            width: totalTableW - totalW,
-            height: _kTableTotH,
-            alignment: pw.Alignment.center,
-            child: pw.Text('Total', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-          ),
-          pw.Container(
-            width: totalW,
-            height: _kTableTotH,
-            alignment: pw.Alignment.centerRight,
-            padding: const pw.EdgeInsets.only(right: 4),
-            decoration: const pw.BoxDecoration(
-              border: pw.Border(left: pw.BorderSide(color: _kB, width: 0.8)),
-            ),
-            child: pw.Text(_n(grandTotal), style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-          ),
-        ],
-      ),
+    field('Name', name, 237, end);
+    field('Address', '', 263, end);
+    label(
+      address,
+      start,
+      264,
+      end - start,
+      40,
+      wrap: true,
+      align: pw.Alignment.topLeft,
     );
-
-    return pw.Container(
-      decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          headerTop,
-          headerSub,
-          ...dataRows,
-          if (spacerH > 0) pw.SizedBox(height: spacerH),
-          totRow,
-        ],
-      ),
-    );
+    _dashes.add((start, 305, end));
+    field('Phone', phone, 317, mid);
+    field('State', state, 346, mid);
+    label('GSTIN', mid + 40, 317, 60, 21, align: _right);
+    label(gst, mid + 113, 317, end - mid - 113, 21);
+    _dashes.add((mid + 113, 337, end));
+    _code(end - 150, 341, code);
   }
 
-  // ── Bottom section ────────────────────────────────────────────────────────
-  static pw.Widget _bottom(SalesHdr hdr, List<SalesLn> lines, String companyName) {
-    final grandTotal = lines.fold(0.0, (s, l) => s + l.total);
-    final cgst = lines.fold(0.0, (s, l) => s + l.cgstA);
-    final sgst = lines.fold(0.0, (s, l) => s + l.sgstA);
-    final igst = lines.fold(0.0, (s, l) => s + l.igstA);
-    final cess = lines.fold(0.0, (s, l) => s + l.cessA);
-    final amtBt = lines.fold(0.0, (s, l) => s + l.amt);
-    final taxGst = cgst + sgst + igst;
-    final company = companyName.isNotEmpty
-        ? companyName.toUpperCase()
-        : (hdr.sName.isNotEmpty ? hdr.sName.toUpperCase() : 'D.L.J.B INDUSTRIES');
+  String _money(double v) => v.toStringAsFixed(2);
+  String _optional(double v) => v == 0 ? '' : _money(v);
 
-    return pw.SizedBox(
-      height: _kBottomH,
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          pw.Expanded(
-            flex: 3,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-                // Amount in words
-                pw.Container(
-                  height: 52,
-                  decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text('Total Invoice Amount in Words :', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                      pw.SizedBox(height: 4),
-                      pw.Text(AmountWords.convert(grandTotal), style: const pw.TextStyle(fontSize: 8.5)),
-                    ],
-                  ),
-                ),
-                // Bank + Terms + Common Seal
-                pw.Expanded(
-                  child: pw.Row(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                      pw.Expanded(
-                        child: pw.Container(
-                          decoration: pw.BoxDecoration(
-                            border: pw.Border(
-                              left: pw.BorderSide(color: _kB, width: 0.8),
-                              right: pw.BorderSide(color: _kB, width: 0.8),
-                              bottom: pw.BorderSide(color: _kB, width: 0.8),
-                            ),
-                          ),
-                          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          child: pw.Column(
-                            crossAxisAlignment: pw.CrossAxisAlignment.start,
-                            children: [
-                              pw.Text('Bank Details :', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                              pw.SizedBox(height: 5),
-                              pw.Text(hdr.bDet, style: const pw.TextStyle(fontSize: 8.0)),
-                              pw.SizedBox(height: 8),
-                              pw.Text('Terms and Conditions :', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                              if (hdr.termc.isNotEmpty) ...[
-                                pw.SizedBox(height: 3),
-                                pw.Text(hdr.termc, style: const pw.TextStyle(fontSize: 8.0)),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      pw.Container(
-                        width: 88,
-                        decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-                        alignment: pw.Alignment.bottomCenter,
-                        padding: const pw.EdgeInsets.only(bottom: 8),
-                        child: pw.Text('(Common Seal)', style: const pw.TextStyle(fontSize: 8.0)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(width: 4),
-          // Tax summary
-          pw.Expanded(
-            flex: 2,
-            child: pw.Container(
-              decoration: pw.BoxDecoration(border: pw.Border.all(color: _kB, width: 0.8)),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                children: [
-                  _sumRow('Total Amount Before Tax', _n(amtBt), bold: true),
-                  _divider(),
-                  _sumRow('Add : CGST', _n(cgst)),
-                  _sumRow('Add : SGST', _n(sgst)),
-                  _sumRow('Add : IGST', _n(igst)),
-                  _sumRow('Add : CESS', cess == 0 ? '' : _n(cess)),
-                  _sumRow('Tax Amount : GST', _n(taxGst)),
-                  _divider(),
-                  _sumRow('Total Amount After Tax', _n(grandTotal), bold: true),
-                  _divider(),
-                  _sumRow('GST Payable on Reverse charge', hdr.gstRv > 0 ? _n(hdr.gstRv) : ''),
-                  _divider(),
-                  pw.Padding(
-                    padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    child: pw.Text(
-                      'Certified that the particulars given above are true and correct',
-                      style: const pw.TextStyle(fontSize: 6.5),
-                      textAlign: pw.TextAlign.center,
-                    ),
-                  ),
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    'FOR $company',
-                    style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
-                    textAlign: pw.TextAlign.center,
-                  ),
-                  pw.Spacer(),
-                  pw.Text(
-                    'Authorised Signatory',
-                    style: const pw.TextStyle(fontSize: 8.0),
-                    textAlign: pw.TextAlign.center,
-                  ),
-                  pw.SizedBox(height: 4),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void items(Iterable<SalesLn> lines) {
+    // Column edges are shared by the grouped headings, items and totals.
+    const edges = <double>[
+      0,
+      44,
+      251,
+      328,
+      385,
+      435,
+      496,
+      562,
+      623,
+      693,
+      740,
+      806,
+      853,
+      919,
+      967,
+      1029,
+      1077,
+      1137,
+      _width,
+    ];
+    const headings = [
+      'Sl\nNo.',
+      'Name of Product / Service',
+      'HSN\nACS',
+      'UOM',
+      'Qty.',
+      'Rate',
+      'Amount',
+      'Less\nDisc.',
+      'Taxable\nValue',
+    ];
+    const taxes = ['CGST', 'SGST', 'IGST', 'CESS'];
+    for (var i = 1; i < edges.length - 1; i++) {
+      final sub = i >= 10 && i.isEven;
+      _vertical(edges[i], sub ? 393 : 372, i < 4 ? 621 : 654);
+    }
+    _horizontal(393, edges[9], edges[17]);
+    void cell(
+      int i,
+      String text,
+      double y,
+      double height, {
+      double size = 16,
+      pw.Alignment align = _center,
+    }) {
+      label(
+        text,
+        edges[i] + 2,
+        y,
+        edges[i + 1] - edges[i] - 4,
+        height,
+        size: size,
+        align: align,
+      );
+    }
+
+    for (var i = 0; i < headings.length; i++) {
+      cell(i, headings[i], 372, 45);
+    }
+    for (var i = 0; i < taxes.length; i++) {
+      final col = 9 + 2 * i;
+      label(
+        taxes[i],
+        edges[col],
+        372,
+        edges[col + 2] - edges[col],
+        21,
+        align: _center,
+      );
+      cell(col, 'Rate %', 393, 24);
+      cell(col + 1, 'Amount', 393, 24);
+    }
+    cell(17, 'Total', 372, 45);
+    var y = 421.0;
+    for (final l in lines) {
+      final values = [
+        '${l.slNo}',
+        l.prod,
+        l.hsn,
+        l.uom,
+        l.qty.toString().replaceFirst(RegExp(r'\.0$'), ''),
+        l.rate.toString(),
+        _money(l.amt),
+        _optional(l.dis),
+        _money(l.amt),
+        _optional(l.cgstR),
+        _optional(l.cgstA),
+        _optional(l.sgstR),
+        _optional(l.sgstA),
+        _optional(l.igstR),
+        _optional(l.igstA),
+        _optional(l.cessR),
+        _optional(l.cessA),
+        _money(l.total),
+      ];
+      for (var i = 0; i < values.length; i++) {
+        cell(
+          i,
+          values[i],
+          y,
+          19,
+          size: 14,
+          align: i == 1
+              ? pw.Alignment.centerLeft
+              : (i == 2 || i == 3 ? _center : _right),
+        );
+      }
+      y += 19.5;
+    }
   }
 
-  static pw.Widget _divider() => pw.Container(height: 0.8, color: _kB);
+  void summary(SalesHdr h, List<SalesLn> lines, String company) {
+    double sum(double Function(SalesLn) value) =>
+        lines.fold(0.0, (s, l) => s + value(l));
+    final total = sum((l) => l.total);
+    final cgst = sum((l) => l.cgstA);
+    final sgst = sum((l) => l.sgstA);
+    final igst = sum((l) => l.igstA);
+    label('Total', 10, 621, 365, 33, bold: true, align: _right);
+    label(_money(total), 1140, 621, 82, 33, align: _right);
 
-  static pw.Widget _sumRow(String label, String value, {bool bold = false}) => pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text(label, style: pw.TextStyle(fontSize: 7.5, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-            pw.Text(value, style: pw.TextStyle(fontSize: 7.5, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-          ],
-        ),
+    _vertical(797, 654, 904);
+    _horizontal(727, 0, 797);
+    label('Total Invoice Amount in Words :', 12, 655, 770, 24, bold: true);
+    label(
+      AmountWords.convert(total),
+      13,
+      681,
+      770,
+      40,
+      wrap: true,
+      align: pw.Alignment.topLeft,
+    );
+    _vertical(660, 727, 904);
+    _horizontal(845, 0, 660);
+    label('Bank Details :', 10, 734, 640, 26, bold: true, align: _center);
+    label(h.bDet, 13, 762, 637, 78, wrap: true, align: pw.Alignment.topLeft);
+    label('Terms and Conditions :', 10, 846, 640, 22, bold: true);
+    label(h.termc, 10, 868, 640, 34, wrap: true, align: pw.Alignment.topLeft);
+    label('(Common Seal)', 660, 875, 137, 24, align: _center);
+
+    final rows = [
+      ('Total Amount Before Tax', _money(sum((l) => l.amt))),
+      ('Add : CGST', _optional(cgst)),
+      ('Add : SGST', _optional(sgst)),
+      ('Add : IGST', _optional(igst)),
+      ('Add : CESS', _optional(sum((l) => l.cessA))),
+      ('Tax Amount : GST', _money(cgst + sgst + igst)),
+      ('Total Amount After Tax', _money(total)),
+      ('GST Payable on Reverse charge', _optional(h.gstRv)),
+    ];
+    const borders = <double>[655, 678, 699, 720, 741, 762, 782, 804, 823];
+    _vertical(1227, 655, 901);
+    _vertical(1049, 655, h.gstRv == 0 ? 804 : 823);
+    for (final y in [...borders, 901.0]) {
+      _horizontal(y, 797, 1227);
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final height = borders[i + 1] - borders[i];
+      final bold = i == 0 || i == 6;
+      label(rows[i].$1, 810, borders[i], 236, height, bold: bold);
+      label(
+        rows[i].$2,
+        1054,
+        borders[i],
+        168,
+        height,
+        bold: bold,
+        align: _right,
       );
-
-  static pw.Widget _footer() => pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.end,
-        children: [
-          pw.Text('E & OE', style: const pw.TextStyle(fontSize: 7.0)),
-        ],
-      );
-
-  static String _n(double v) => v.toStringAsFixed(2);
-
-  static String _fd(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+    }
+    label(
+      'Certified that the particulars given above are true and correct',
+      807,
+      824,
+      410,
+      24,
+      size: 15,
+      align: _center,
+    );
+    label('FOR $company', 807, 850, 410, 25, bold: true, align: _center);
+    label('Authorised Signatory', 807, 877, 410, 23, align: _center);
+  }
 }

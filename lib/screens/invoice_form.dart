@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import '../db/app_database.dart';
 import '../db/settings_db.dart';
 import '../models/sales_hdr.dart';
 import '../models/sales_ln.dart';
 import '../utils/amount_words.dart';
-import '../utils/invoice_pdf.dart';
+import '../utils/invoice_template.dart';
 import 'invoice_preview_screen.dart';
 import '../widgets/line_item_row.dart';
 
@@ -251,10 +252,15 @@ class _InvoiceFormState extends State<InvoiceForm> {
 
   Future<void> _printDirect() async {
     try {
-      final hdr = _currentHdr();
-      final doc = await InvoicePdf.build(hdr, _lines);
-      final bytes = await doc.save();
-      await Printing.layoutPdf(onLayout: (_) async => bytes);
+      final template = await choosePrintTemplate(context);
+      if (template == null || !mounted) return;
+
+      final bytes = await template.buildPdf(_currentHdr(), List.of(_lines));
+      if (!mounted) return;
+      await Printing.layoutPdf(
+        format: PdfPageFormat.a4.landscape,
+        onLayout: (_) async => bytes,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
